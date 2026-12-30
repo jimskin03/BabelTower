@@ -1,0 +1,235 @@
+:root {
+  --ink: #f3e6cf;
+  --muted: rgba(243, 230, 207, 0.74);
+  --gold: #e0bc78;
+  --line: rgba(214, 174, 110, 0.32);
+  --bg: #120e0b;
+  --panel: #1b1510;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background:
+    radial-gradient(circle at 70% -10%, #3a2c1c 0%, transparent 42%),
+    var(--bg);
+  color: var(--ink);
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+body {
+  min-height: 100vh;
+}
+
+a {
+  color: inherit;
+}
+
+.wrap {
+  width: min(1120px, calc(100% - 40px));
+  margin: 0 auto;
+}
+
+.hero-copy {
+  padding: 72px 0 28px;
+  text-align: center;
+}
+
+.eyebrow,
+.section-kicker {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--gold);
+  margin: 0 0 14px;
+}
+
+h1 {
+  font-weight: 400;
+  font-size: clamp(40px, 6vw, 68px);
+  letter-spacing: 0.14em;
+  line-height: 1.05;
+  margin: 0 0 18px;
+}
+
+.lede {
+  max-width: 640px;
+  margin: 0 auto 28px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.actions.start {
+  justify-content: flex-start;
+  margin-top: 22px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 22px;
+  border: 1px solid rgba(230, 194, 130, 0.75);
+  background: linear-gradient(180deg, rgba(196, 148, 78, 0.34), rgba(130, 92, 42, 0.42));
+  color: #fff6e6;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.btn.ghost {
+  background: transparent;
+}
+
+.btn:hover {
+  border-color: #f6daa2;
+  background: linear-gradient(180deg, rgba(218, 170, 95, 0.5), rgba(154, 112, 54, 0.55));
+}
+
+.hero-shot,
+.panel {
+  margin: 0;
+  border: 1px solid var(--line);
+  background: #0c0907;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+
+.hero-shot img,
+.panel video,
+.stage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #1a140f;
+}
+
+.hero-shot figcaption,
+.panel figcaption {
+  padding: 12px 14px 14px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(243, 230, 207, 0.62);
+}
+
+section {
+  padding: 64px 0 8px;
+}
+
+h2 {
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  margin: 0 0 10px;
+}
+
+.section-copy {
+  max-width: 640px;
+  margin: 0 0 22px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #0c0907;
+}
+
+.stage iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  pointer-events: none;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  margin: 28px 0 8px;
+  background: var(--line);
+  border: 1px solid var(--line);
+}
+
+.facts div {
+  background: var(--panel);
+  padding: 16px 14px 18px;
+}
+
+.facts strong {
+  display: block;
+  margin-bottom: 6px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+
+.facts span {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 48px 0 36px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(243, 230, 207, 0.5);
+}
+
+footer a {
+  color: var(--gold);
+  text-decoration: none;
+}
+
+@media (max-width: 800px) {
+  .wrap {
+    width: min(1120px, calc(100% - 28px));
+  }
+
+  .hero-copy {
+    padding-top: 48px;
+  }
+
+  h1 {
+    letter-spacing: 0.08em;
+  }
+
+  .facts {
+    grid-template-columns: 1fr 1fr;
+  }
+}

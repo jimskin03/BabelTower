@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>BabelTower — The Tower of Babel</title>
+    <meta
+      name="description"
+      content="A walkable Three.js Tower of Babel. Brick kilns, a vaulted atrium, and a spiral ramp into the clouds."
+    />
+    <meta property="og:title" content="BabelTower — The Tower of Babel" />
+    <meta
+      property="og:description"
+      content="Walk the construction yards, enter the atrium, and climb the spiral ramp. Screenshot, flyover, and the live build."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="https://jimskin03.github.io/BabelTower/media/hero.jpg" />
+    <meta property="og:url" content="https://jimskin03.github.io/BabelTower/" />
+    <link rel="stylesheet" href="/src/landing.css" />
+  </head>
+  <body>
+    <header class="wrap hero-copy">
+      <p class="eyebrow">Mesopotamia · circa 2100 BCE</p>
+      <h1>BabelTower</h1>
+      <p class="lede">
+        A walkable monument still under construction. Smoke hangs over the brick kilns,
+        crews haul loads up the spiral ramp, and the summit sits in the storm.
+      </p>
+      <div class="actions">
+        <a class="btn" href="./play.html">Enter the build</a>
+        <a class="btn ghost" href="https://github.com/jimskin03/BabelTower">Source</a>
+      </div>
+    </header>
+
+    <figure class="wrap hero-shot">
+      <img
+        src="./media/hero.jpg"
+        width="1920"
+        height="1080"
+        alt="Overlook of the sandstone Tower of Babel, its spiral ramp, timber scaffolding, and the kiln yard"
+      />
+      <figcaption>Overlook Ridge — the tower mid-build</figcaption>
+    </figure>
+
+    <section class="wrap">
+      <p class="section-kicker">Short video</p>
+      <h2>A pass over the yards</h2>
+      <p class="section-copy">
+        From the ridge, across the smoking kilns, and in along the scaffolded tiers.
+      </p>
+      <figure class="panel">
+        <video
+          src="./media/reel.mp4"
+          poster="./media/hero.jpg"
+          autoplay
+          muted
+          loop
+          playsinline
+          controls
+        ></video>
+        <figcaption>Flyover of the construction site</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap" id="build">
+      <p class="section-kicker">Live</p>
+      <h2>Build in action</h2>
+      <p class="section-copy">
+        The same scene, running in the browser. Cranes sway, torches flicker, and the crews keep
+        moving. Open it to walk the atrium and climb the ramp yourself.
+      </p>
+      <div class="stage">
+        <iframe
+          src="./play.html?demo=1"
+          title="Live Tower of Babel build in action"
+        ></iframe>
+      </div>
+      <div class="facts">
+        <div><strong>WASD</strong><span>Walk the yards and the ramp</span></div>
+        <div><strong>Mouse</strong><span>Look around once you enter</span></div>
+        <div><strong>F</strong><span>Fly when the stairs run out</span></div>
+        <div><strong>1–5</strong><span>Jump to five set viewpoints</span></div>
+      </div>
+      <div class="actions start">
+        <a class="btn" href="./play.html">Walk it yourself</a>
+      </div>
+    </section>
+
+    <footer class="wrap">
+      <span>Three.js · Babylon under construction</span>
+      <a href="https://github.com/jimskin03/BabelTower">jimskin03/BabelTower</a>
+    </footer>
+  </body>
+</html>

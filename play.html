@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>The Tower of Babel — Walkable 3D Experience</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="scene-canvas"></canvas>
+
+    <div id="loading-screen">
+      <div class="loading-inner">
+        <div class="loading-eyebrow">MESOPOTAMIA · CIRCA 2100 BCE</div>
+        <h1>THE TOWER OF BABEL</h1>
+        <div class="loading-bar-track"><div id="loading-bar-fill"></div></div>
+        <div id="loading-status">Carving sandstone masonry…</div>
+      </div>
+    </div>
+
+    <div id="start-overlay" class="hidden">
+      <div class="overlay-card">
+        <div class="overlay-eyebrow">INTERACTIVE 3D MONUMENT</div>
+        <h1>THE TOWER OF BABEL</h1>
+        <p class="overlay-sub">
+          Roam the Babylonian construction yards and smoking brick kilns, enter the monumental
+          vaulted atrium beneath the tower, and climb the spiral ramp into the clouds.
+        </p>
+        <div class="controls-grid">
+          <div><span>WASD / Arrows</span> Move</div>
+          <div><span>Mouse</span> Look Around</div>
+          <div><span>Shift</span> Sprint</div>
+          <div><span>Space</span> Jump / Ascend</div>
+          <div><span>F</span> Toggle Fly Mode</div>
+          <div><span>1–5</span> Instant Waypoints</div>
+          <div><span>H</span> Toggle HUD</div>
+          <div><span>Esc</span> Free Cursor</div>
+        </div>
+        <button id="enter-btn">CLICK TO EXPLORE</button>
+        <a class="home-link" href="./index.html">Front page</a>
+      </div>
+    </div>
+
+    <button id="demo-chip" class="hidden" type="button">CINEMATIC · CLICK TO EXPLORE</button>
+
+    <div id="hud" class="hidden">
+      <div id="zone-badge">
+        <div class="zone-dot"></div>
+        <span id="zone-name">Overlook Ridge</span>
+        <span id="mode-tag">WALK</span>
+      </div>
+
+      <div id="crosshair"></div>
+
+      <div id="bottom-bar">
+        <div class="waypoints">
+          <button class="wp-btn active" data-wp="0"><kbd>1</kbd> Overlook</button>
+          <button class="wp-btn" data-wp="1"><kbd>2</kbd> Kilns &amp; Yard</button>
+          <button class="wp-btn" data-wp="2"><kbd>3</kbd> Inside Tower</button>
+          <button class="wp-btn" data-wp="3"><kbd>4</kbd> Spiral Ramp</button>
+          <button class="wp-btn" data-wp="4"><kbd>5</kbd> Cloud Summit</button>
+        </div>
+        <div class="hud-hints">
+          <span><kbd>WASD</kbd> Walk</span>
+          <span><kbd>Shift</kbd> Sprint</span>
+          <span><kbd>F</kbd> Fly</span>
+          <span><kbd>H</kbd> HUD</span>
+        </div>
+      </div>
+
+      <div id="coords-readout">0m alt</div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
