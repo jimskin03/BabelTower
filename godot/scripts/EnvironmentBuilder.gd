@@ -4,6 +4,7 @@ extends Node3D
 var _clouds: Array = []
 var _water_mat: StandardMaterial3D
 var _dust: MultiMeshInstance3D
+var _dust_high: MultiMeshInstance3D
 
 
 func build(mats: Dictionary) -> void:
@@ -116,21 +117,33 @@ func _build_terrain(terrain_mat: StandardMaterial3D) -> void:
 
 func _build_rocks_and_bushes(terrain_mat: StandardMaterial3D) -> void:
 	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color(0.56, 0.45, 0.32)
+	rock_mat.albedo_color = Color.WHITE
+	rock_mat.vertex_color_use_as_albedo = true
 	rock_mat.normal_enabled = terrain_mat.normal_enabled
 	rock_mat.normal_texture = terrain_mat.normal_texture
-	rock_mat.roughness = 0.92
+	rock_mat.normal_scale = 0.72
+	rock_mat.roughness = 0.94
+	rock_mat.metallic_specular = 0.14
+	rock_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	var rock_mesh := SphereMesh.new()
 	rock_mesh.radius = 1.0
-	rock_mesh.height = 2.0
-	rock_mesh.radial_segments = 7
-	rock_mesh.rings = 4
+	rock_mesh.height = 1.9
+	rock_mesh.radial_segments = 8
+	rock_mesh.rings = 5
 	rock_mesh.material = rock_mat
 
-	var rock_count := 48
+	var rock_palette := [
+		Color(0.56, 0.44, 0.31),
+		Color(0.49, 0.38, 0.27),
+		Color(0.62, 0.49, 0.35),
+		Color(0.44, 0.35, 0.26),
+	]
+
+	var rock_count := 78
 	var rock_mm := MultiMesh.new()
 	rock_mm.transform_format = MultiMesh.TRANSFORM_3D
+	rock_mm.use_colors = true
 	rock_mm.mesh = rock_mesh
 	rock_mm.instance_count = rock_count
 
@@ -139,25 +152,40 @@ func _build_rocks_and_bushes(terrain_mat: StandardMaterial3D) -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 
-	for i in range(rock_count):
-		var a := fmod(float(i) * 2.3999, TAU)
-		var d := 8.0 + (float(i) / float(rock_count)) * 46.0
-		var rx := 56.0 + cos(a) * d * 0.9
-		var rz := 114.0 + sin(a) * d * 0.7
-		var ry := BabelMath.get_terrain_height(rx, rz)
-		var sx := 0.8 + float(i % 5) * 0.55
-		var sy := 0.45 + float(i % 3) * 0.35
-		var sz := 0.7 + float(i % 4) * 0.48
-		var basis := Basis.from_euler(Vector3(float(i) * 0.7, float(i) * 1.3, float(i) * 0.4))
-		basis = basis.scaled(Vector3(sx, sy, sz))
-		rock_mm.set_instance_transform(i, Transform3D(basis, Vector3(rx, ry + 0.15, rz)))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4401
 
-		var cs := CollisionShape3D.new()
-		var sp := SphereShape3D.new()
-		sp.radius = maxf(sx, sz) * 0.78
-		cs.shape = sp
-		cs.position = Vector3(rx, ry + sy * 0.3, rz)
-		body.add_child(cs)
+	for i in range(rock_count):
+		var rx: float
+		var rz: float
+		if i < 48:
+			var a := fmod(float(i) * 2.3999, TAU)
+			var d := 8.0 + (float(i) / 48.0) * 46.0
+			rx = 56.0 + cos(a) * d * 0.9
+			rz = 114.0 + sin(a) * d * 0.7
+		else:
+			# Secondary grounded boulder clusters framing the valley approaches
+			var a := fmod(float(i) * 2.6179, TAU)
+			var d := 76.0 + rng.randf_range(0.0, 95.0)
+			rx = cos(a) * d
+			rz = sin(a) * d
+		var ry := BabelMath.get_terrain_height(rx, rz)
+		var sx := 0.85 + float(i % 5) * 0.55 + rng.randf_range(-0.15, 0.25)
+		var sy := 0.42 + float(i % 3) * 0.32 + rng.randf_range(-0.06, 0.14)
+		var sz := 0.75 + float(i % 4) * 0.48 + rng.randf_range(-0.15, 0.22)
+		var basis := Basis.from_euler(Vector3(rng.randf_range(-0.22, 0.22), float(i) * 1.3, rng.randf_range(-0.22, 0.22)))
+		basis = basis.scaled(Vector3(sx, sy, sz))
+		# Embed rock slightly below terrain surface so boulders sit grounded on slopes
+		rock_mm.set_instance_transform(i, Transform3D(basis, Vector3(rx, ry + sy * 0.12 - 0.12, rz)))
+		rock_mm.set_instance_color(i, rock_palette[i % rock_palette.size()])
+
+		if i < 48:
+			var cs := CollisionShape3D.new()
+			var sp := SphereShape3D.new()
+			sp.radius = maxf(sx, sz) * 0.76
+			cs.shape = sp
+			cs.position = Vector3(rx, ry + sy * 0.24, rz)
+			body.add_child(cs)
 
 	var rock_mmi := MultiMeshInstance3D.new()
 	rock_mmi.name = "OverlookBouldersMesh"
@@ -165,28 +193,49 @@ func _build_rocks_and_bushes(terrain_mat: StandardMaterial3D) -> void:
 	add_child(rock_mmi)
 	add_child(body)
 
-	# Scrub bushes
+	# Scrub bushes with subtle dry-olive variation grounded into sand
 	var bush_mat := StandardMaterial3D.new()
-	bush_mat.albedo_color = Color(0.36, 0.35, 0.22)
-	bush_mat.roughness = 0.95
+	bush_mat.albedo_color = Color.WHITE
+	bush_mat.vertex_color_use_as_albedo = true
+	bush_mat.roughness = 0.96
+	bush_mat.metallic_specular = 0.08
+	bush_mat.cull_mode = BaseMaterial3D.CULL_BACK
 	var bush_mesh := SphereMesh.new()
 	bush_mesh.radius = 0.9
-	bush_mesh.height = 1.6
-	bush_mesh.radial_segments = 6
-	bush_mesh.rings = 3
+	bush_mesh.height = 1.5
+	bush_mesh.radial_segments = 7
+	bush_mesh.rings = 4
 	bush_mesh.material = bush_mat
 
+	var bush_palette := [
+		Color(0.35, 0.34, 0.20),
+		Color(0.41, 0.37, 0.21),
+		Color(0.28, 0.30, 0.18),
+		Color(0.45, 0.38, 0.24),
+	]
+
+	var bush_count := 42
 	var bush_mm := MultiMesh.new()
 	bush_mm.transform_format = MultiMesh.TRANSFORM_3D
+	bush_mm.use_colors = true
 	bush_mm.mesh = bush_mesh
-	bush_mm.instance_count = 24
-	for i in range(24):
-		var bx := 42.0 + fmod(float(i) * 19.3, 52.0)
-		var bz := 92.0 + fmod(float(i) * 27.1, 44.0)
+	bush_mm.instance_count = bush_count
+	for i in range(bush_count):
+		var bx: float
+		var bz: float
+		if i < 24:
+			bx = 42.0 + fmod(float(i) * 19.3, 52.0)
+			bz = 92.0 + fmod(float(i) * 27.1, 44.0)
+		else:
+			var a := fmod(float(i) * 2.15, TAU)
+			var d := 68.0 + rng.randf_range(0.0, 72.0)
+			bx = cos(a) * d
+			bz = sin(a) * d
 		var by := BabelMath.get_terrain_height(bx, bz)
-		var s := 0.65 + float(i % 4) * 0.35
-		var b := Basis.from_euler(Vector3(0.0, float(i) * 1.1, 0.0)).scaled(Vector3(s * 1.1, s * 0.85, s))
-		bush_mm.set_instance_transform(i, Transform3D(b, Vector3(bx, by + 0.45, bz)))
+		var s := 0.6 + float(i % 4) * 0.32 + rng.randf_range(-0.1, 0.18)
+		var b := Basis.from_euler(Vector3(rng.randf_range(-0.1, 0.1), float(i) * 1.1, rng.randf_range(-0.1, 0.1))).scaled(Vector3(s * 1.18, s * 0.72, s * 1.05))
+		bush_mm.set_instance_transform(i, Transform3D(b, Vector3(bx, by + s * 0.28, bz)))
+		bush_mm.set_instance_color(i, bush_palette[i % bush_palette.size()])
 
 	var bush_mmi := MultiMeshInstance3D.new()
 	bush_mmi.name = "ScrubBushes"
@@ -268,19 +317,29 @@ func _build_rivers(water_mat: StandardMaterial3D) -> void:
 
 
 func _build_summit_clouds(cloud_tex: Texture2D) -> void:
+	# Multi-height drifting cloud banks around the summit wreath & distant horizon
 	var configs := [
-		{"x": -24.0, "y": 80.0, "z": 18.0, "s": 44.0, "op": 0.56, "col": Color(0.86, 0.85, 0.82)},
-		{"x": -18.0, "y": 88.0, "z": 12.0, "s": 46.0, "op": 0.62, "col": Color(0.92, 0.90, 0.86)},
-		{"x": -28.0, "y": 74.0, "z": 8.0, "s": 40.0, "op": 0.50, "col": Color(0.78, 0.77, 0.75)},
-		{"x": -12.0, "y": 94.0, "z": 6.0, "s": 38.0, "op": 0.42, "col": Color(0.94, 0.91, 0.87)},
-		{"x": 18.0, "y": 88.0, "z": 10.0, "s": 34.0, "op": 0.44, "col": Color(0.96, 0.93, 0.87)},
-		{"x": -18.0, "y": 96.0, "z": -8.0, "s": 44.0, "op": 0.52, "col": Color(0.86, 0.85, 0.83)},
-		{"x": 12.0, "y": 100.0, "z": -12.0, "s": 40.0, "op": 0.46, "col": Color(0.95, 0.92, 0.86)},
-		{"x": -30.0, "y": 84.0, "z": -10.0, "s": 44.0, "op": 0.52, "col": Color(0.76, 0.75, 0.72)},
-		{"x": 22.0, "y": 94.0, "z": -2.0, "s": 34.0, "op": 0.38, "col": Color(0.96, 0.93, 0.85)},
-		{"x": -22.0, "y": 70.0, "z": 22.0, "s": 32.0, "op": 0.38, "col": Color(0.81, 0.79, 0.76)},
-		{"x": 14.0, "y": 77.0, "z": -18.0, "s": 38.0, "op": 0.42, "col": Color(0.92, 0.89, 0.83)},
-		{"x": -14.0, "y": 106.0, "z": 0.0, "s": 36.0, "op": 0.46, "col": Color(0.93, 0.91, 0.87)},
+		# Summit storm-break wreath (warm amber on +X sun side, cool slate on -X storm side)
+		{"x": -26.0, "y": 80.0, "z": 18.0, "s": 46.0, "op": 0.50, "col": Color(0.72, 0.75, 0.82)},
+		{"x": -18.0, "y": 88.0, "z": 12.0, "s": 48.0, "op": 0.56, "col": Color(0.84, 0.83, 0.84)},
+		{"x": -30.0, "y": 73.0, "z": 8.0,  "s": 42.0, "op": 0.44, "col": Color(0.62, 0.66, 0.74)},
+		{"x": -12.0, "y": 95.0, "z": 6.0,  "s": 40.0, "op": 0.38, "col": Color(0.90, 0.86, 0.82)},
+		{"x": 20.0,  "y": 88.0, "z": 10.0, "s": 36.0, "op": 0.42, "col": Color(0.98, 0.86, 0.68)},
+		{"x": -20.0, "y": 96.0, "z": -10.0,"s": 46.0, "op": 0.48, "col": Color(0.78, 0.79, 0.83)},
+		{"x": 14.0,  "y": 101.0,"z": -14.0,"s": 42.0, "op": 0.42, "col": Color(0.98, 0.87, 0.70)},
+		{"x": -32.0, "y": 84.0, "z": -12.0,"s": 46.0, "op": 0.46, "col": Color(0.62, 0.65, 0.72)},
+		{"x": 24.0,  "y": 94.0, "z": -2.0, "s": 36.0, "op": 0.36, "col": Color(0.98, 0.85, 0.66)},
+		{"x": -24.0, "y": 69.0, "z": 24.0, "s": 34.0, "op": 0.32, "col": Color(0.70, 0.72, 0.78)},
+		{"x": 16.0,  "y": 76.0, "z": -18.0,"s": 40.0, "op": 0.38, "col": Color(0.95, 0.84, 0.67)},
+		{"x": -14.0, "y": 106.0,"z": 0.0,  "s": 38.0, "op": 0.38, "col": Color(0.88, 0.85, 0.82)},
+		# Distant lower/mid horizon cloud banks (keep clear of Kingdom of Heaven at y=144m)
+		{"x": -180.0, "y": 54.0, "z": -160.0, "s": 96.0, "op": 0.32, "col": Color(0.64, 0.66, 0.74)},
+		{"x": -120.0, "y": 62.0, "z": -220.0, "s": 110.0,"op": 0.30, "col": Color(0.72, 0.70, 0.74)},
+		{"x": -40.0,  "y": 66.0, "z": -250.0, "s": 105.0,"op": 0.28, "col": Color(0.86, 0.76, 0.66)},
+		{"x": 85.0,   "y": 60.0, "z": -235.0, "s": 108.0,"op": 0.32, "col": Color(0.98, 0.80, 0.56)},
+		{"x": 185.0,  "y": 56.0, "z": -175.0, "s": 102.0,"op": 0.34, "col": Color(0.98, 0.78, 0.54)},
+		{"x": 220.0,  "y": 64.0, "z": -60.0,  "s": 94.0, "op": 0.26, "col": Color(0.96, 0.82, 0.60)},
+		{"x": -225.0, "y": 60.0, "z": -35.0,  "s": 92.0, "op": 0.28, "col": Color(0.60, 0.64, 0.72)},
 	]
 
 	for i in range(configs.size()):
@@ -297,12 +356,15 @@ func _build_summit_clouds(cloud_tex: Texture2D) -> void:
 		sp.pixel_size = cfg.s / 100.0
 		sp.position = Vector3(cfg.x, cfg.y, cfg.z)
 		add_child(sp)
+		var is_horizon := i >= 12
 		_clouds.append({
 			"node": sp,
 			"base_x": cfg.x,
 			"base_y": cfg.y,
 			"base_z": cfg.z,
-			"speed": 0.14 + float(i % 5) * 0.035,
+			"amp_x": 10.5 if is_horizon else 4.4,
+			"amp_y": 1.6 if is_horizon else 1.0,
+			"speed": (0.055 if is_horizon else 0.13) + float(i % 5) * 0.025,
 			"phase": float(i) * 1.37,
 		})
 
@@ -310,12 +372,14 @@ func _build_summit_clouds(cloud_tex: Texture2D) -> void:
 func _build_dust() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2101
-	var count := 280
+
+	# Layer 1: sunlit golden dust motes drifting across the plaza & mid-tower
+	var count := 360
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.22, 0.22, 0.22)
+	mesh.size = Vector3(0.20, 0.20, 0.20)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.95, 0.84, 0.64, 0.36)
+	mat.albedo_color = Color(1.0, 0.84, 0.56, 0.42)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mesh.material = mat
 
@@ -324,8 +388,9 @@ func _build_dust() -> void:
 	mm.mesh = mesh
 	mm.instance_count = count
 	for i in range(count):
-		var pos := Vector3(rng.randf_range(-90.0, 90.0), rng.randf_range(2.0, 90.0), rng.randf_range(-90.0, 90.0))
-		mm.set_instance_transform(i, Transform3D(Basis(), pos))
+		var pos := Vector3(rng.randf_range(-95.0, 95.0), rng.randf_range(1.5, 78.0), rng.randf_range(-95.0, 95.0))
+		var sc := rng.randf_range(0.65, 1.35)
+		mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3(sc, sc, sc)), pos))
 
 	_dust = MultiMeshInstance3D.new()
 	_dust.name = "AtmosphericDust"
@@ -333,13 +398,42 @@ func _build_dust() -> void:
 	_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_dust)
 
+	# Layer 2: high wind-swept amber haze motes
+	var hi_count := 160
+	var hi_mesh := BoxMesh.new()
+	hi_mesh.size = Vector3(0.28, 0.28, 0.28)
+	var hi_mat := StandardMaterial3D.new()
+	hi_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hi_mat.albedo_color = Color(0.98, 0.86, 0.66, 0.28)
+	hi_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hi_mesh.material = hi_mat
+
+	var hi_mm := MultiMesh.new()
+	hi_mm.transform_format = MultiMesh.TRANSFORM_3D
+	hi_mm.mesh = hi_mesh
+	hi_mm.instance_count = hi_count
+	for i in range(hi_count):
+		var pos := Vector3(rng.randf_range(-130.0, 130.0), rng.randf_range(38.0, 118.0), rng.randf_range(-130.0, 130.0))
+		hi_mm.set_instance_transform(i, Transform3D(Basis(), pos))
+
+	_dust_high = MultiMeshInstance3D.new()
+	_dust_high.name = "HighWindDust"
+	_dust_high.multimesh = hi_mm
+	_dust_high.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_dust_high)
+
 
 func update(elapsed: float) -> void:
 	for c in _clouds:
 		var node: Sprite3D = c.node
-		node.position.x = c.base_x + sin(elapsed * c.speed + c.phase) * 3.8
-		node.position.y = c.base_y + cos(elapsed * c.speed * 0.7 + c.phase) * 0.9
+		node.position.x = c.base_x + sin(elapsed * c.speed + c.phase) * c.amp_x
+		node.position.y = c.base_y + cos(elapsed * c.speed * 0.7 + c.phase) * c.amp_y
 	if _water_mat:
-		_water_mat.roughness = 0.14 + sin(elapsed * 0.8) * 0.025
+		_water_mat.roughness = 0.16 + sin(elapsed * 0.9) * 0.03
+		_water_mat.uv1_offset = Vector3(elapsed * 0.024, elapsed * 0.055, 0.0)
 	if _dust:
-		_dust.rotation.y = elapsed * 0.008
+		_dust.rotation.y = elapsed * 0.011
+		_dust.position.y = sin(elapsed * 0.22) * 1.4
+	if _dust_high:
+		_dust_high.rotation.y = -elapsed * 0.007
+		_dust_high.position.y = cos(elapsed * 0.18) * 1.8

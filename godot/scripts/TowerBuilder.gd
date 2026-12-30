@@ -3,8 +3,10 @@ extends Node3D
 
 var _cranes: Array = []
 var _flames: Array = []
+var _embers: Array = []
+var _atrium_beams: Array = []
 
-# Dynamic 10-minute construction cycle groups
+# Dynamic 5-minute construction cycle groups
 # Each tier entry: { visual: Node3D, body: StaticBody3D, y0: float, h: float, idx: int }
 var _tier_groups: Array = []
 var _ramp_slices: Array = []
@@ -13,6 +15,7 @@ var _summit_body: StaticBody3D
 var _scaffolding_groups: Array = []
 var _crane_groups: Array = []
 var _construction_ring: Node3D
+var _ring_segments: Array = []
 var _construction_dust: Array = []
 
 var current_progress: float = 1.0
@@ -666,27 +669,32 @@ func build(mats: Dictionary) -> void:
 		_add_torch(bronze_mat, Vector3(side, 0.05, 44.2))
 		_add_torch(bronze_mat, Vector3(side, 0.08, 32.5))
 
-	# Volumetric sunbeams inside atrium
-	var beam_mat := StandardMaterial3D.new()
-	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	beam_mat.albedo_color = Color(1.0, 0.84, 0.59, 0.05)
-	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	beam_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Soft feathered volumetric sunbeams inside atrium (cap_top/bottom=false + heaven_ray.gdshader)
+	# Scaled dynamically inside set_build_progress() so they NEVER protrude out of half-built walls!
+	var beam_shader := load("res://shaders/heaven_ray.gdshader") as Shader
+	var beam_mat := ShaderMaterial.new()
+	beam_mat.shader = beam_shader
+	beam_mat.set_shader_parameter("ray_color", Color(1.0, 0.84, 0.56, 1.0))
+	beam_mat.set_shader_parameter("intensity", 0.085)
+	beam_mat.set_shader_parameter("edge_softness", 3.0)
+	beam_mat.set_shader_parameter("shimmer_strength", 0.18)
+	beam_mat.set_shader_parameter("time_speed", 0.32)
 	for b in range(3):
 		var sm := MeshInstance3D.new()
 		var sc := CylinderMesh.new()
-		sc.top_radius = 5.5 + float(b) * 2.0
-		sc.bottom_radius = 13.5 + float(b) * 3.0
-		sc.height = 98.0
-		sc.radial_segments = 20
+		sc.top_radius = 4.2 + float(b) * 1.4
+		sc.bottom_radius = 10.5 + float(b) * 2.2
+		sc.height = 86.0
+		sc.radial_segments = 24
+		sc.cap_top = false
+		sc.cap_bottom = false
 		sm.mesh = sc
 		sm.material_override = beam_mat
-		sm.position = Vector3(-4.0 + float(b) * 5.0, 44.0, -2.0 + float(b) * 3.0)
-		sm.rotation = Vector3(-0.14, 0.0, 0.22)
+		sm.position = Vector3(-3.5 + float(b) * 4.2, 43.0, -1.5 + float(b) * 2.4)
+		sm.rotation = Vector3(-0.12, 0.0, 0.18)
 		sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(sm)
+		_atrium_beams.append(sm)
 
 	# 5. Tier-linked Scaffolding
 	_build_scaffolding(wood_mat)
@@ -718,38 +726,72 @@ func _build_construction_ring(wood_mat: StandardMaterial3D) -> void:
 
 	var plank_mat := wood_mat.duplicate() as StandardMaterial3D
 	plank_mat.albedo_color = Color(0.58, 0.42, 0.25)
+	var rail_mat := wood_mat.duplicate() as StandardMaterial3D
+	rail_mat.albedo_color = Color(0.46, 0.32, 0.18)
 
 	var planks := 16
+	var plank_bx := BoxMesh.new()
+	plank_bx.size = Vector3(5.0, 0.34, 2.3)
+	var rail_bx := BoxMesh.new()
+	rail_bx.size = Vector3(5.2, 0.18, 0.18)
+	var post_bx := BoxMesh.new()
+	post_bx.size = Vector3(0.22, 1.85, 0.22)
+
 	for i in range(planks):
 		var a := float(i) / float(planks) * TAU
+		var seg := Node3D.new()
+		seg.rotation.y = a
+		seg.position = Vector3(sin(a), 0.15, cos(a))
+
 		var p := MeshInstance3D.new()
-		var bx := BoxMesh.new()
-		bx.size = Vector3(4.8, 0.35, 2.2)
-		p.mesh = bx
+		p.mesh = plank_bx
 		p.material_override = plank_mat
-		p.position = Vector3(sin(a), 0.15, cos(a))
-		p.rotation.y = a
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_construction_ring.add_child(p)
+		seg.add_child(p)
+
+		# Outer timber guardrail + twin upright framing posts
+		var rail := MeshInstance3D.new()
+		rail.mesh = rail_bx
+		rail.material_override = rail_mat
+		rail.position = Vector3(0.0, 1.15, 1.08)
+		rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		seg.add_child(rail)
+
+		for sx in [-2.1, 2.1]:
+			var post := MeshInstance3D.new()
+			post.mesh = post_bx
+			post.material_override = rail_mat
+			post.position = Vector3(sx, 0.65, 1.08)
+			post.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			seg.add_child(post)
+
+		_construction_ring.add_child(seg)
+		_ring_segments.append({"node": seg, "angle": a})
 
 	var dust_mat := StandardMaterial3D.new()
 	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dust_mat.albedo_color = Color(0.92, 0.80, 0.62, 0.28)
+	dust_mat.albedo_color = Color(0.92, 0.80, 0.62, 0.24)
 	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	dust_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var puff_mesh := SphereMesh.new()
-	puff_mesh.radius = 1.6
-	puff_mesh.height = 1.8
+	puff_mesh.radius = 1.65
+	puff_mesh.height = 1.85
 	puff_mesh.radial_segments = 8
 	puff_mesh.rings = 4
-	for i in range(10):
-		var a := float(i) / 10.0 * TAU
+	for i in range(16):
+		var a := float(i) / 16.0 * TAU
 		var dm := MeshInstance3D.new()
 		dm.mesh = puff_mesh
 		dm.material_override = dust_mat
 		dm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_construction_ring.add_child(dm)
-		_construction_dust.append({"node": dm, "angle": a, "phase": float(i) * 0.73})
+		_construction_dust.append({
+			"node": dm,
+			"angle": a,
+			"phase": float(i) * 0.59,
+			"speed": 0.26 + float(i % 3) * 0.07,
+			"rad_off": 1.0 + float(i % 2) * 0.9,
+		})
 
 
 func _build_peak_cluster(
@@ -852,33 +894,120 @@ func _add_torch(bronze_mat: StandardMaterial3D, pos: Vector3) -> void:
 	var g := Node3D.new()
 	g.position = pos
 
+	# Stepped bronze pedestal base
+	var base := MeshInstance3D.new()
+	var bsc := CylinderMesh.new()
+	bsc.top_radius = 0.44; bsc.bottom_radius = 0.56; bsc.height = 0.20; bsc.radial_segments = 8
+	base.mesh = bsc
+	base.material_override = bronze_mat
+	base.position.y = 0.10
+	g.add_child(base)
+
 	var stand := MeshInstance3D.new()
 	var sc := CylinderMesh.new()
-	sc.top_radius = 0.28; sc.bottom_radius = 0.42; sc.height = 1.25; sc.radial_segments = 8
+	sc.top_radius = 0.28; sc.bottom_radius = 0.40; sc.height = 1.15; sc.radial_segments = 8
 	stand.mesh = sc
 	stand.material_override = bronze_mat
-	stand.position.y = 0.62
+	stand.position.y = 0.72
 	g.add_child(stand)
 
 	var bowl := MeshInstance3D.new()
 	var bc := CylinderMesh.new()
-	bc.top_radius = 0.62; bc.bottom_radius = 0.32; bc.height = 0.38; bc.radial_segments = 10
+	bc.top_radius = 0.66; bc.bottom_radius = 0.30; bc.height = 0.40; bc.radial_segments = 10
 	bowl.mesh = bc
 	bowl.material_override = bronze_mat
-	bowl.position.y = 1.35
+	bowl.position.y = 1.40
 	g.add_child(bowl)
 
+	# Glowing ember bed inside bowl
+	var ember_bed_mat := StandardMaterial3D.new()
+	ember_bed_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ember_bed_mat.albedo_color = Color(0.95, 0.36, 0.08)
+	var bed := MeshInstance3D.new()
+	var ebc := CylinderMesh.new()
+	ebc.top_radius = 0.48; ebc.bottom_radius = 0.42; ebc.height = 0.12; ebc.radial_segments = 8
+	bed.mesh = ebc
+	bed.material_override = ember_bed_mat
+	bed.position.y = 1.56
+	bed.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.add_child(bed)
+
+	# Soft multi-layered organic flame tongues (no rigid sharp cones!)
 	var flame_mat := StandardMaterial3D.new()
 	flame_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flame_mat.albedo_color = Color(1.0, 0.70, 0.36)
+	flame_mat.albedo_color = Color(1.0, 0.48, 0.14, 0.62)
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	flame_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var outer_sp := SphereMesh.new()
+	outer_sp.radius = 0.28; outer_sp.height = 0.88; outer_sp.radial_segments = 8; outer_sp.rings = 6
 	var flame := MeshInstance3D.new()
-	var fc := CylinderMesh.new()
-	fc.top_radius = 0.0; fc.bottom_radius = 0.32; fc.height = 0.95; fc.radial_segments = 7
-	flame.mesh = fc
+	flame.mesh = outer_sp
 	flame.material_override = flame_mat
-	flame.position.y = 1.85
+	flame.position = Vector3(0.0, 1.92, 0.0)
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.add_child(flame)
-	_flames.append(flame)
+
+	# Secondary asymmetric licking flame wisps
+	var wisp_mat := StandardMaterial3D.new()
+	wisp_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	wisp_mat.albedo_color = Color(1.0, 0.62, 0.18, 0.52)
+	wisp_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	wisp_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	wisp_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var wisp_sp := SphereMesh.new()
+	wisp_sp.radius = 0.17; wisp_sp.height = 0.68; wisp_sp.radial_segments = 7; wisp_sp.rings = 5
+	var wisps: Array[MeshInstance3D] = []
+	for wi in range(2):
+		var wm := MeshInstance3D.new()
+		wm.mesh = wisp_sp
+		wm.material_override = wisp_mat
+		var side := -0.16 if wi == 0 else 0.15
+		wm.position = Vector3(side, 1.88 + float(wi) * 0.06, 0.08 if wi == 0 else -0.09)
+		wm.rotation.z = 0.18 if wi == 0 else -0.20
+		wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(wm)
+		wisps.append(wm)
+
+	# Inner bright golden core glow nestled near the embers
+	var core_mat := StandardMaterial3D.new()
+	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	core_mat.albedo_color = Color(1.0, 0.88, 0.48, 0.78)
+	core_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	core_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	core_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var core_sp := SphereMesh.new()
+	core_sp.radius = 0.18; core_sp.height = 0.48; core_sp.radial_segments = 7; core_sp.rings = 5
+	var core := MeshInstance3D.new()
+	core.mesh = core_sp
+	core.material_override = core_mat
+	core.position = Vector3(0.0, 1.76, 0.0)
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.add_child(core)
+
+	# Lightweight rising spark/ember motes
+	var spark_mesh := SphereMesh.new()
+	spark_mesh.radius = 0.055; spark_mesh.height = 0.11; spark_mesh.radial_segments = 4; spark_mesh.rings = 3
+	var spark_mat := StandardMaterial3D.new()
+	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	spark_mat.albedo_color = Color(1.0, 0.72, 0.28, 0.85)
+	spark_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	spark_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	spark_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var torch_phase := float(_flames.size()) * 1.37
+	for k in range(3):
+		var sp := MeshInstance3D.new()
+		sp.mesh = spark_mesh
+		sp.material_override = spark_mat
+		sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.add_child(sp)
+		_embers.append({
+			"node": sp,
+			"phase": torch_phase + float(k) * 0.34,
+			"drift_ang": float(k) * 2.1 + torch_phase,
+		})
+
+	_flames.append({"outer": flame, "core": core, "wisps": wisps, "phase": torch_phase})
 	add_child(g)
 
 
@@ -986,26 +1115,53 @@ func _add_crane(
 	boom.rotation.x = -0.58
 	g.add_child(boom)
 
+	# Diagonal timber brace + rear stone counterweight for authentic jib-crane silhouette
+	var strut := MeshInstance3D.new()
+	var sb := BoxMesh.new(); sb.size = Vector3(0.32, 0.32, 5.8)
+	strut.mesh = sb
+	strut.material_override = wood_mat
+	strut.position = Vector3(0.0, 9.6, 2.3)
+	strut.rotation.x = -0.78
+	g.add_child(strut)
+
+	var cw := MeshInstance3D.new()
+	var cwb := BoxMesh.new(); cwb.size = Vector3(1.1, 1.3, 1.1)
+	cw.mesh = cwb
+	cw.material_override = stone_mat
+	cw.position = Vector3(0.0, 8.6, -1.6)
+	g.add_child(cw)
+
+	# Rotating wooden pulley sheave at boom tip
+	var pulley := MeshInstance3D.new()
+	var pm := CylinderMesh.new()
+	pm.top_radius = 0.52; pm.bottom_radius = 0.52; pm.height = 0.24; pm.radial_segments = 12
+	pulley.mesh = pm
+	pulley.material_override = wood_mat
+	pulley.position = Vector3(0.0, 15.85, 10.2)
+	pulley.rotation.z = PI * 0.5
+	g.add_child(pulley)
+
 	var pendulum := Node3D.new()
-	pendulum.position = Vector3(0.0, 16.0, 10.3)
+	pendulum.position = Vector3(0.0, 15.85, 10.3)
 
 	var rope := MeshInstance3D.new()
-	var rc := CylinderMesh.new(); rc.top_radius = 0.06; rc.bottom_radius = 0.06; rc.height = 12.5; rc.radial_segments = 6
+	var rc := CylinderMesh.new(); rc.top_radius = 0.06; rc.bottom_radius = 0.06; rc.height = 1.0; rc.radial_segments = 6
 	rope.mesh = rc
 	rope.material_override = rope_mat
-	rope.position.y = -6.25
+	rope.scale = Vector3(1.0, 12.2, 1.0)
+	rope.position.y = -6.1
 	pendulum.add_child(rope)
 
 	var blk := MeshInstance3D.new()
 	var bkb := BoxMesh.new(); bkb.size = Vector3(1.7, 1.15, 1.4)
 	blk.mesh = bkb
 	blk.material_override = stone_mat
-	blk.position.y = -12.8
+	blk.position.y = -12.6
 	pendulum.add_child(blk)
 
 	g.add_child(pendulum)
 	add_child(g)
-	_cranes.append({"node": pendulum, "phase": phase, "blk": blk})
+	_cranes.append({"node": pendulum, "phase": phase, "blk": blk, "rope": rope, "pulley": pulley, "cw": cw})
 	_crane_groups.append({"node": g, "tier": tier_idx})
 
 
@@ -1092,6 +1248,15 @@ func set_build_progress(progress: float, strike_collapse: float = 0.0) -> void:
 	current_build_height = max_y
 	current_built_ramp_t = clampf(max_rt, 0.145, 1.0)
 
+	# Clamp soft atrium sunbeams strictly inside the current built tower height
+	var beam_h := clampf(max_y * 0.90, 12.0, 86.0)
+	var beam_scale_y := beam_h / 86.0
+	for bi in range(_atrium_beams.size()):
+		var bm: Node3D = _atrium_beams[bi]
+		bm.scale = Vector3(1.0, beam_scale_y, 1.0)
+		bm.position.y = beam_h * 0.5
+		bm.visible = strike_collapse < 0.75
+
 	# Position active construction ring right at the current rising top edge
 	if _construction_ring != null:
 		var active := eff < 0.995 and strike_collapse < 0.05
@@ -1099,9 +1264,9 @@ func set_build_progress(progress: float, strike_collapse: float = 0.0) -> void:
 		if active:
 			var r_top := lerpf(40.5, 15.8, clampf((max_y - 16.0) / 76.0, 0.0, 1.0))
 			_construction_ring.position = Vector3(0.0, max_y, 0.0)
-			for ci in range(16):
-				var p := _construction_ring.get_child(ci) as Node3D
-				var a := float(ci) / 16.0 * TAU
+			for rs in _ring_segments:
+				var p: Node3D = rs.node
+				var a: float = float(rs.angle)
 				p.position = Vector3(sin(a) * r_top, 0.15, cos(a) * r_top)
 
 
@@ -1109,21 +1274,59 @@ func update(elapsed: float) -> void:
 	for c in _cranes:
 		var node: Node3D = c.node
 		var phase: float = c.phase
-		node.rotation.z = sin(elapsed * 0.85 + phase) * 0.055
-		node.rotation.x = cos(elapsed * 0.62 + phase) * 0.038
+		var hoist_wave := sin(elapsed * 0.48 + phase)
+		var hoist_offset := hoist_wave * 2.15
+		var rope_len := 11.4 + hoist_offset
+		node.rotation.z = sin(elapsed * 0.78 + phase) * 0.048
+		node.rotation.x = cos(elapsed * 0.56 + phase) * 0.032
+		var rope: Node3D = c.rope
+		rope.scale = Vector3(1.0, rope_len, 1.0)
+		rope.position.y = -rope_len * 0.5
 		var blk: Node3D = c.blk
-		blk.position.y = -12.8 + sin(elapsed * 0.55 + phase) * 1.4
-	for i in range(_flames.size()):
-		var f: MeshInstance3D = _flames[i]
-		var fl := 0.88 + sin(elapsed * 9.5 + float(i) * 2.1) * 0.14 + cos(elapsed * 17.3 + float(i)) * 0.07
-		f.scale = Vector3(fl, 0.85 + sin(elapsed * 12.1 + float(i)) * 0.22, fl)
+		blk.position.y = -(rope_len + 0.55)
+		var pulley: Node3D = c.pulley
+		pulley.rotation.x = hoist_wave * 4.2
+		var cw: Node3D = c.cw
+		cw.position.y = 8.6 - hoist_offset * 0.35
+
+	for f_info in _flames:
+		var f_out: MeshInstance3D = f_info.outer
+		var f_core: MeshInstance3D = f_info.core
+		var wisps: Array = f_info.wisps
+		var ph: float = float(f_info.phase)
+		var fl := 0.90 + sin(elapsed * 9.5 + ph) * 0.12 + cos(elapsed * 17.3 + ph) * 0.06
+		var fh := 0.92 + sin(elapsed * 11.4 + ph) * 0.18 + cos(elapsed * 19.2 + ph * 0.7) * 0.07
+		f_out.scale = Vector3(fl, fh, fl)
+		f_out.rotation.z = sin(elapsed * 5.8 + ph) * 0.12
+		f_out.rotation.x = cos(elapsed * 4.9 + ph * 1.3) * 0.09
+		var cl := 0.88 + sin(elapsed * 13.5 + ph * 1.1) * 0.14
+		f_core.scale = Vector3(cl, 0.90 + sin(elapsed * 15.1 + ph) * 0.15, cl)
+		for wi in range(wisps.size()):
+			var wm: MeshInstance3D = wisps[wi]
+			var wph := ph + float(wi) * 2.4
+			var ws := 0.82 + sin(elapsed * (10.2 + float(wi) * 2.1) + wph) * 0.24
+			wm.scale = Vector3(0.88 + cos(elapsed * 8.7 + wph) * 0.14, ws, 0.88 + sin(elapsed * 9.1 + wph) * 0.14)
+			wm.position.y = 1.88 + sin(elapsed * 11.0 + wph) * 0.08
+			wm.rotation.z = (0.18 if wi == 0 else -0.20) + sin(elapsed * 6.5 + wph) * 0.16
+
+	for em in _embers:
+		var sp: Node3D = em.node
+		var ph: float = float(em.phase)
+		var ang: float = float(em.drift_ang)
+		var cycle := fposmod(elapsed * 0.58 + ph, 1.0)
+		var rad := 0.12 + cycle * 0.34
+		sp.position = Vector3(sin(ang + cycle * 2.5) * rad, 1.72 + cycle * 2.35, cos(ang + cycle * 2.5) * rad)
+		sp.scale = Vector3.ONE * maxf(0.1, (1.0 - cycle) * 1.15)
+
 	if _construction_ring != null and _construction_ring.visible:
 		var r_top := lerpf(40.5, 15.8, clampf((current_build_height - 16.0) / 76.0, 0.0, 1.0))
 		for d in _construction_dust:
 			var dm: Node3D = d.node
-			var a: float = float(d.angle) + elapsed * 0.08
+			var a: float = float(d.angle) + elapsed * 0.07
 			var ph: float = float(d.phase)
-			var cycle := fposmod(elapsed * 0.35 + ph, 1.0)
-			dm.position = Vector3(sin(a) * (r_top + 1.4), 0.3 + cycle * 3.8, cos(a) * (r_top + 1.4))
-			var sc := lerpf(0.65, 1.9, cycle)
-			dm.scale = Vector3.ONE * sc
+			var spd: float = float(d.speed)
+			var rad_off: float = float(d.rad_off)
+			var cycle := fposmod(elapsed * spd + ph, 1.0)
+			dm.position = Vector3(sin(a) * (r_top + rad_off), 0.35 + cycle * 4.4, cos(a) * (r_top + rad_off))
+			var sc := lerpf(0.65, 2.05, cycle) * (1.0 - maxf(0.0, cycle - 0.72) * 2.0)
+			dm.scale = Vector3.ONE * maxf(0.25, sc)

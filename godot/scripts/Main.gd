@@ -118,28 +118,28 @@ func _setup_environment() -> void:
 	sky.sky_material = sky_mat
 	env.sky = sky
 
-	# Balanced sky-driven ambient so storm clouds & shadows retain deep contrast
+	# Balanced sky-driven ambient with cool cobalt bounce for warm-key / cool-shadow separation
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_sky_contribution = 0.50
-	env.ambient_light_color = Color(0.42, 0.37, 0.31)
-	env.ambient_light_energy = 0.38
+	env.ambient_light_sky_contribution = 0.58
+	env.ambient_light_color = Color(0.32, 0.37, 0.46)
+	env.ambient_light_energy = 0.36
 
 	# Clean ACES filmic tonemapping without SDR bloom washout
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.92
-	env.tonemap_white = 6.0
+	env.tonemap_exposure = 0.96
+	env.tonemap_white = 6.2
 
 	env.adjustment_enabled = true
-	env.adjustment_contrast = 1.08
-	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 1.16
 
-	# Subtle horizon haze that does NOT wash out the stormy sky dome
+	# Subtle golden-hour horizon aerial perspective that preserves storm sky drama
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.58, 0.52, 0.44)
-	env.fog_light_energy = 0.72
-	env.fog_density = 0.00065
-	env.fog_sky_affect = 0.12
+	env.fog_light_color = Color(0.68, 0.56, 0.44)
+	env.fog_light_energy = 0.78
+	env.fog_density = 0.00072
+	env.fog_sky_affect = 0.22
 
 	# Disable full-screen SDR bloom haze in gl_compatibility WebGL2
 	env.glow_enabled = false
@@ -152,44 +152,44 @@ func _setup_environment() -> void:
 func _setup_lighting() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.name = "SunLight"
-	sun.light_color = Color(1.0, 0.85, 0.66)
-	sun.light_energy = 1.32
+	sun.light_color = Color(1.0, 0.80, 0.54)
+	sun.light_energy = 1.48
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_blend_splits = true
-	sun.directional_shadow_max_distance = 180.0
-	sun.directional_shadow_fade_start = 0.82
-	sun.directional_shadow_pancake_size = 20.0
-	sun.shadow_bias = 0.08
-	sun.shadow_normal_bias = 2.0
-	sun.shadow_blur = 1.0
-	sun.look_at_from_position(Vector3(165.0, 118.0, 92.0), Vector3.ZERO, Vector3.UP)
+	sun.directional_shadow_max_distance = 170.0
+	sun.directional_shadow_fade_start = 0.85
+	sun.directional_shadow_pancake_size = 18.0
+	sun.shadow_bias = 0.22
+	sun.shadow_normal_bias = 3.2
+	sun.shadow_blur = 1.35
+	sun.look_at_from_position(Vector3(165.0, 108.0, 88.0), Vector3.ZERO, Vector3.UP)
 	_sun_light = sun
 	add_child(sun)
 
 	var rim := DirectionalLight3D.new()
 	rim.name = "StormRimLight"
-	rim.light_color = Color(0.68, 0.76, 0.86)
-	rim.light_energy = 0.28
+	rim.light_color = Color(0.50, 0.64, 0.84)
+	rim.light_energy = 0.38
 	rim.shadow_enabled = false
-	rim.look_at_from_position(Vector3(-140.0, 80.0, -60.0), Vector3.ZERO, Vector3.UP)
+	rim.look_at_from_position(Vector3(-150.0, 76.0, -72.0), Vector3.ZERO, Vector3.UP)
 	add_child(rim)
 
 	var specs := [
-		[Vector3(0.0, 12.0, 0.0), 2.4, 38.0],
-		[Vector3(18.0, 4.5, 14.0), 1.6, 22.0],
-		[Vector3(-18.0, 4.5, 14.0), 1.6, 22.0],
-		[Vector3(18.0, 4.5, -14.0), 1.6, 22.0],
-		[Vector3(-18.0, 4.5, -14.0), 1.6, 22.0],
-		[Vector3(0.0, 4.5, 34.0), 1.4, 18.0],
+		[Vector3(0.0, 12.0, 0.0), 2.7, 42.0],
+		[Vector3(18.0, 4.5, 14.0), 1.8, 24.0],
+		[Vector3(-18.0, 4.5, 14.0), 1.8, 24.0],
+		[Vector3(18.0, 4.5, -14.0), 1.8, 24.0],
+		[Vector3(-18.0, 4.5, -14.0), 1.8, 24.0],
+		[Vector3(0.0, 4.5, 34.0), 1.6, 20.0],
 	]
 	for sp in specs:
 		var pl := OmniLight3D.new()
 		pl.position = sp[0]
-		pl.light_color = Color(1.0, 0.65, 0.30)
+		pl.light_color = Color(1.0, 0.62, 0.24)
 		pl.light_energy = sp[1]
 		pl.omni_range = sp[2]
-		pl.omni_attenuation = 1.6
+		pl.omni_attenuation = 1.55
 		add_child(pl)
 		_atrium_lights.append({"light": pl, "base": float(sp[1])})
 
@@ -214,4 +214,5 @@ func _process(delta: float) -> void:
 	for i in range(_atrium_lights.size()):
 		var al: Dictionary = _atrium_lights[i]
 		var l: OmniLight3D = al.light
-		l.light_energy = al.base * (0.96 + sin(_elapsed * 6.5 + float(i) * 1.9) * 0.04)
+		var flicker := sin(_elapsed * 6.5 + float(i) * 1.9) * 0.045 + sin(_elapsed * 14.2 + float(i) * 3.1) * 0.02
+		l.light_energy = al.base * (0.96 + flicker)

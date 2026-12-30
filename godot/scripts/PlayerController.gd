@@ -22,7 +22,26 @@ const FLY_SPEED := 24.0
 const FLY_SPRINT_SPEED := 52.0
 const JUMP_VELOCITY := 8.4
 const GRAVITY := 21.0
+const FALL_GRAVITY_MULT := 1.16
 const MOUSE_SENS := 0.0022
+
+const GROUND_ACCEL := 14.5
+const GROUND_DECEL := 11.5
+const AIR_ACCEL := 5.5
+const AIR_DECEL := 1.6
+const FLY_ACCEL := 9.5
+
+const COYOTE_TIME := 0.14
+const JUMP_BUFFER_TIME := 0.14
+
+const FP_BASE_FOV := 60.0
+const TP_BASE_FOV := 62.0
+const SPRINT_FOV_BOOST := 5.5
+const FALL_FOV_BOOST := 3.5
+const THROW_FOV_PUNCH := 1.8
+const SPRING_BASE_LEN := 4.2
+const SPRING_SPRINT_LEN := 4.65
+const SPRING_BASE_OFFSET := Vector3(0.45, 0.15, 0.0)
 
 const AVATAR_LIST := [
 	{"id": "foreman", "label": "Foreman"},
@@ -64,6 +83,20 @@ var _last_vy: float = 0.0
 var _shake: float = 0.0
 var _shake_rng := RandomNumberGenerator.new()
 
+var _coyote_timer: float = 0.0
+var _jump_buffer_timer: float = 0.0
+var _jump_held_prev: bool = false
+var _land_dip: float = 0.0
+var _land_dip_vel: float = 0.0
+var _recoil_pitch: float = 0.0
+var _throw_fov_kick: float = 0.0
+var _strafe_roll: float = 0.0
+var _current_fov_fp: float = FP_BASE_FOV
+var _current_fov_tp: float = TP_BASE_FOV
+var _current_spring_len: float = SPRING_BASE_LEN
+var _current_spring_offset: Vector3 = SPRING_BASE_OFFSET
+var _fly_velocity: Vector3 = Vector3.ZERO
+
 
 func _ready() -> void:
 	name = "Player"
@@ -91,7 +124,7 @@ func _ready() -> void:
 
 	camera = Camera3D.new()
 	camera.name = "FirstPersonCamera"
-	camera.fov = 60.0
+	camera.fov = FP_BASE_FOV
 	camera.near = 0.35
 	camera.far = 1100.0
 	camera.current = true
@@ -104,14 +137,14 @@ func _ready() -> void:
 	var sa_shape := SphereShape3D.new()
 	sa_shape.radius = 0.28
 	spring_arm.shape = sa_shape
-	spring_arm.spring_length = 4.2
+	spring_arm.spring_length = SPRING_BASE_LEN
 	spring_arm.margin = 0.25
-	spring_arm.position = Vector3(0.45, 0.15, 0.0)
+	spring_arm.position = SPRING_BASE_OFFSET
 	head.add_child(spring_arm)
 
 	tp_camera = Camera3D.new()
 	tp_camera.name = "ThirdPersonCamera"
-	tp_camera.fov = 62.0
+	tp_camera.fov = TP_BASE_FOV
 	tp_camera.near = 0.35
 	tp_camera.far = 1100.0
 	tp_camera.current = false
@@ -227,6 +260,9 @@ func unlock_cursor() -> void:
 func set_fly_mode(enabled: bool) -> void:
 	fly_mode = enabled
 	velocity = Vector3.ZERO
+	_fly_velocity = Vector3.ZERO
+	_coyote_timer = 0.0
+	_jump_buffer_timer = 0.0
 	if fly_mode:
 		collision_mask = 0
 		col_shape.disabled = true
@@ -243,7 +279,20 @@ func teleport_to_waypoint(index: int) -> void:
 	var wp: Dictionary = waypoints[index]
 	global_position = wp.pos
 	velocity = Vector3.ZERO
+	_fly_velocity = Vector3.ZERO
 	bob_timer = 0.0
+	_current_bob = 0.0
+	_coyote_timer = 0.0
+	_jump_buffer_timer = 0.0
+	_land_dip = 0.0
+	_land_dip_vel = 0.0
+	_recoil_pitch = 0.0
+	_throw_fov_kick = 0.0
+	_strafe_roll = 0.0
+	_current_fov_fp = FP_BASE_FOV
+	_current_fov_tp = TP_BASE_FOV
+	_current_spring_len = SPRING_BASE_LEN
+	_current_spring_offset = SPRING_BASE_OFFSET
 
 	var eye_pos: Vector3 = wp.pos + Vector3(0.0, EYE_HEIGHT, 0.0)
 	var dir: Vector3 = (wp.look_at - eye_pos).normalized()
@@ -260,8 +309,12 @@ func add_shake(amount: float) -> void:
 
 func _apply_look(bob_y: float) -> void:
 	rotation.y = yaw
-	head.rotation.x = pitch
-	head.position.y = EYE_HEIGHT + (0.0 if third_person else bob_y)
+	head.rotation.x = clampf(pitch + _recoil_pitch, -PI * 0.49, PI * 0.49)
+	head.position.y = EYE_HEIGHT + _land_dip + (0.0 if third_person else bob_y)
+	camera.rotation.z = _strafe_roll
+	tp_camera.rotation.z = _strafe_roll * 0.35
+	camera.fov = _current_fov_fp
+	tp_camera.fov = _current_fov_tp
 	if _shake > 0.001:
 		var ox := _shake_rng.randf_range(-_shake, _shake) * 0.28
 		var oy := _shake_rng.randf_range(-_shake, _shake) * 0.28
@@ -340,6 +393,10 @@ func _fire_stone() -> void:
 	var forward := -active_cam.global_transform.basis.z.normalized()
 	var origin := active_cam.global_position + forward * (2.6 if third_person else 1.35)
 	throw_requested.emit(origin, forward * 22.0 + Vector3.UP * 3.5)
+	# Crisp subtle camera recoil & micro FOV punch on throw
+	_recoil_pitch = minf(_recoil_pitch + 0.024, 0.06)
+	_throw_fov_kick = maxf(_throw_fov_kick, THROW_FOV_PUNCH)
+	add_shake(0.14)
 
 
 func _get_move_axes() -> Vector2:
@@ -378,6 +435,10 @@ func _update_avatar_anim(axes: Vector2, sprint: bool, delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	var axes := _get_move_axes()
 	var sprint := Input.is_physical_key_pressed(KEY_SHIFT)
+	var jump_held := Input.is_physical_key_pressed(KEY_SPACE)
+	var jump_just_pressed := jump_held and not _jump_held_prev
+	_jump_held_prev = jump_held
+
 	var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 
@@ -385,42 +446,103 @@ func _physics_process(delta: float) -> void:
 	if wish.length_squared() > 0.001:
 		wish = wish.normalized()
 
+	var recoil_decay := exp(-13.0 * delta)
+	_recoil_pitch *= recoil_decay
+	if absf(_recoil_pitch) < 0.0002:
+		_recoil_pitch = 0.0
+	_throw_fov_kick = lerpf(_throw_fov_kick, 0.0, 1.0 - exp(-11.0 * delta))
+
+	# Critically-damped landing dip spring recovery
+	var dip_accel := -115.0 * _land_dip - 16.5 * _land_dip_vel
+	_land_dip_vel += dip_accel * delta
+	_land_dip += _land_dip_vel * delta
+	if absf(_land_dip) < 0.0005 and absf(_land_dip_vel) < 0.005:
+		_land_dip = 0.0
+		_land_dip_vel = 0.0
+
+	var target_fov_boost := 0.0
+	var target_roll := 0.0
+
 	if fly_mode:
 		var spd := FLY_SPRINT_SPEED if sprint else FLY_SPEED
 		var mv := 0.0
-		if Input.is_physical_key_pressed(KEY_SPACE):
+		if jump_held:
 			mv += 1.0
 		if Input.is_physical_key_pressed(KEY_C) or Input.is_physical_key_pressed(KEY_CTRL):
 			mv -= 1.0
-		global_position += wish * spd * delta
-		global_position.y += mv * spd * 0.75 * delta
+		var target_fly_vel := Vector3(wish.x * spd, mv * spd * 0.75, wish.z * spd)
+		var fly_blend := 1.0 - exp(-FLY_ACCEL * delta)
+		_fly_velocity = _fly_velocity.lerp(target_fly_vel, fly_blend)
+		global_position += _fly_velocity * delta
 		var min_y := BabelMath.get_terrain_height(global_position.x, global_position.z) + 0.5
 		if global_position.y < min_y:
 			global_position.y = min_y
+			_fly_velocity.y = maxf(_fly_velocity.y, 0.0)
 		global_position.x = clampf(global_position.x, -360.0, 360.0)
 		global_position.z = clampf(global_position.z, -360.0, 360.0)
 		global_position.y = minf(220.0, global_position.y)
+
+		var fly_ratio := clampf(_fly_velocity.length() / FLY_SPRINT_SPEED, 0.0, 1.0)
+		target_fov_boost = fly_ratio * 6.5 if sprint else fly_ratio * 2.0
+		target_roll = -axes.x * 0.014
+		_shake = maxf(0.0, _shake - delta * 1.6)
+		_current_fov_fp = lerpf(_current_fov_fp, FP_BASE_FOV + target_fov_boost + _throw_fov_kick, 1.0 - exp(-8.0 * delta))
+		_current_fov_tp = lerpf(_current_fov_tp, TP_BASE_FOV + target_fov_boost * 0.8 + _throw_fov_kick * 0.75, 1.0 - exp(-8.0 * delta))
+		_strafe_roll = lerpf(_strafe_roll, target_roll, 1.0 - exp(-10.0 * delta))
 		_apply_look(0.0)
 	else:
 		var spd := SPRINT_SPEED if sprint else WALK_SPEED
-		velocity.x = wish.x * spd
-		velocity.z = wish.z * spd
+		var grounded := is_on_floor()
 
-		if is_on_floor():
-			if Input.is_physical_key_pressed(KEY_SPACE):
-				velocity.y = JUMP_VELOCITY
-				jumped.emit()
-			else:
-				velocity.y = -1.5
+		# Smooth ground/air acceleration & weighted deceleration inertia
+		var target_vx := wish.x * spd
+		var target_vz := wish.z * spd
+		var has_input := wish.length_squared() > 0.001
+		var accel_rate := (GROUND_ACCEL if has_input else GROUND_DECEL) if grounded else (AIR_ACCEL if has_input else AIR_DECEL)
+		var blend := 1.0 - exp(-accel_rate * delta)
+		velocity.x = lerpf(velocity.x, target_vx, blend)
+		velocity.z = lerpf(velocity.z, target_vz, blend)
+		if not has_input and Vector2(velocity.x, velocity.z).length() < 0.04:
+			velocity.x = 0.0
+			velocity.z = 0.0
+
+		# Coyote time & jump buffering (0.14s each)
+		if grounded:
+			_coyote_timer = COYOTE_TIME
 		else:
-			velocity.y -= GRAVITY * delta
+			_coyote_timer = maxf(0.0, _coyote_timer - delta)
+
+		if jump_just_pressed:
+			_jump_buffer_timer = JUMP_BUFFER_TIME
+		else:
+			_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
+
+		var did_jump := false
+		if _jump_buffer_timer > 0.0 and _coyote_timer > 0.0:
+			velocity.y = JUMP_VELOCITY
+			_coyote_timer = 0.0
+			_jump_buffer_timer = 0.0
+			did_jump = true
+			jumped.emit()
+		elif grounded:
+			velocity.y = -1.5
+		else:
+			var g := GRAVITY * (FALL_GRAVITY_MULT if velocity.y < 0.0 else 1.0)
+			velocity.y -= g * delta
 
 		_last_vy = velocity.y
 		move_and_slide()
 
-		if is_on_floor() and not _was_on_floor and _last_vy < -4.5:
-			landed.emit(_last_vy)
-		_was_on_floor = is_on_floor()
+		var now_grounded := is_on_floor()
+		if now_grounded and not _was_on_floor and not did_jump:
+			if _last_vy < -3.0:
+				var dip_strength := clampf((absf(_last_vy) - 2.6) * 0.16, 0.28, 2.2)
+				_land_dip_vel -= dip_strength
+			if _last_vy < -4.5:
+				landed.emit(_last_vy)
+			if _last_vy < -10.5:
+				add_shake(clampf((absf(_last_vy) - 10.0) * 0.032, 0.08, 0.35))
+		_was_on_floor = now_grounded
 
 		for i in range(get_slide_collision_count()):
 			var col := get_slide_collision(i)
@@ -444,7 +566,7 @@ func _physics_process(delta: float) -> void:
 
 		var target_bob := 0.0
 		var hspeed := Vector2(velocity.x, velocity.z).length()
-		if is_on_floor() and hspeed > 0.4:
+		if now_grounded and hspeed > 0.4:
 			bob_timer += delta * (12.5 if sprint else 8.2)
 			target_bob = sin(bob_timer) * (0.07 if sprint else 0.04)
 			_step_accum += delta * (3.1 if sprint else 1.85)
@@ -454,11 +576,29 @@ func _physics_process(delta: float) -> void:
 				footstep_triggered.emit(r_xz < 48.0, sprint)
 		else:
 			_step_accum = 0.7
-		_current_bob = lerpf(_current_bob, target_bob, clampf(delta * 14.0, 0.0, 1.0))
-		_shake = maxf(0.0, _shake - delta * 1.4)
+		_current_bob = lerpf(_current_bob, target_bob, 1.0 - exp(-14.0 * delta))
+
+		# Dynamic FOV kick from sprinting and falling fast
+		var sprint_ratio := clampf((hspeed - WALK_SPEED) / maxf(0.1, SPRINT_SPEED - WALK_SPEED), 0.0, 1.0)
+		var fall_ratio := clampf((-velocity.y - 7.5) / 18.0, 0.0, 1.0) if not now_grounded else 0.0
+		target_fov_boost = sprint_ratio * SPRINT_FOV_BOOST + fall_ratio * FALL_FOV_BOOST
+		target_roll = -axes.x * clampf(hspeed / SPRINT_SPEED, 0.25, 1.0) * 0.015
+
+		_current_fov_fp = lerpf(_current_fov_fp, FP_BASE_FOV + target_fov_boost + _throw_fov_kick, 1.0 - exp(-8.5 * delta))
+		_current_fov_tp = lerpf(_current_fov_tp, TP_BASE_FOV + target_fov_boost * 0.8 + _throw_fov_kick * 0.75, 1.0 - exp(-8.5 * delta))
+		_strafe_roll = lerpf(_strafe_roll, target_roll, 1.0 - exp(-10.0 * delta))
+		_shake = maxf(0.0, _shake - delta * 1.45)
 		_apply_look(_current_bob)
 
 	if third_person:
+		var hspeed_tp := _fly_velocity.length() if fly_mode else Vector2(velocity.x, velocity.z).length()
+		var target_len := SPRING_SPRINT_LEN if (sprint and hspeed_tp > WALK_SPEED * 0.8) else SPRING_BASE_LEN
+		var target_off := SPRING_BASE_OFFSET + Vector3(axes.x * 0.14, 0.06 if (not fly_mode and not is_on_floor()) else 0.0, 0.0)
+		var sa_blend := 1.0 - exp(-7.5 * delta)
+		_current_spring_len = lerpf(_current_spring_len, target_len, sa_blend)
+		_current_spring_offset = _current_spring_offset.lerp(target_off, sa_blend)
+		spring_arm.spring_length = _current_spring_len
+		spring_arm.position = _current_spring_offset
 		avatar_root.visible = spring_arm.get_hit_length() >= 0.85
 
 	_update_avatar_anim(axes, sprint, delta)

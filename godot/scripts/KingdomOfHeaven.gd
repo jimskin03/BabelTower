@@ -5,6 +5,9 @@ var _citadel: Node3D
 var _rays_group: Node3D
 var _cloud_ring: Node3D
 var _motes: Array = []
+var _stair_motes: Array = []
+var _portal_veil: MeshInstance3D
+var _portal_veil_mat: StandardMaterial3D
 var _barrier_body: StaticBody3D
 var _stair_group: Node3D
 var _stair_body: StaticBody3D
@@ -14,6 +17,7 @@ var _heaven_light: OmniLight3D
 # God's Wrath lightning bolt FX
 var _lightning_group: Node3D
 var _bolt_meshes: Array = []
+var _branch_bolts: Array = []
 var _shockwaves: Array = []
 var _strike_light: OmniLight3D
 
@@ -59,6 +63,8 @@ func build(cloud_tex: Texture2D = null) -> void:
 	_ray_mat.set_shader_parameter("ray_color", Color(1.0, 0.89, 0.58, 1.0))
 	_ray_mat.set_shader_parameter("intensity", 0.0)
 	_ray_mat.set_shader_parameter("edge_softness", 2.8)
+	_ray_mat.set_shader_parameter("shimmer_strength", 0.32)
+	_ray_mat.set_shader_parameter("time_speed", 0.52)
 
 	_mat_gate = StandardMaterial3D.new()
 	_mat_gate.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -236,6 +242,26 @@ func build(cloud_tex: Texture2D = null) -> void:
 		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_lightning_group.add_child(bm)
 		_bolt_meshes.append(bm)
+		# Forked secondary lightning crackle branch off mid-segments
+		if i >= 2 and i <= 8 and i % 2 == 0:
+			var b_ang := float(i) * 1.9 + rng.randf_range(-0.35, 0.35)
+			var fork_end := next_p + Vector3(sin(b_ang) * rng.randf_range(5.5, 9.5), rng.randf_range(-5.5, -2.5), cos(b_ang) * rng.randf_range(5.5, 9.5))
+			var f_mid := (next_p + fork_end) * 0.5
+			var f_len := next_p.distance_to(fork_end)
+			var fm := MeshInstance3D.new()
+			var fcm := CylinderMesh.new()
+			fcm.top_radius = 0.65
+			fcm.bottom_radius = 0.14
+			fcm.height = f_len
+			fcm.radial_segments = 6
+			fm.mesh = fcm
+			fm.material_override = _mat_bolt
+			fm.position = f_mid
+			fm.look_at_from_position(f_mid, fork_end, Vector3.UP)
+			fm.rotate_object_local(Vector3.RIGHT, PI * 0.5)
+			fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_lightning_group.add_child(fm)
+			_branch_bolts.append(fm)
 		prev_p = next_p
 
 	for i in range(3):
@@ -278,15 +304,21 @@ func set_strike_state(wrath: float, bolt_active: bool, shock_t: float) -> void:
 	if _lightning_group != null:
 		_lightning_group.visible = bolt_active
 		if bolt_active:
-			_strike_light.light_energy = 16.0 * (0.7 + 0.3 * sin(shock_t * 48.0))
+			var flicker := 0.72 + 0.28 * sin(shock_t * 44.0)
+			_strike_light.light_energy = 12.5 * flicker
 			for i in range(_bolt_meshes.size()):
 				var bm: MeshInstance3D = _bolt_meshes[i]
-				var j := 0.85 + 0.45 * absf(sin(shock_t * 38.0 + float(i) * 1.9))
+				var j := 0.85 + 0.42 * absf(sin(shock_t * 38.0 + float(i) * 1.9))
 				bm.scale = Vector3(j, 1.0, j)
+			for i in range(_branch_bolts.size()):
+				var fm: MeshInstance3D = _branch_bolts[i]
+				fm.visible = sin(shock_t * 28.0 + float(i) * 2.7) > -0.25
+				var fj := 0.65 + 0.55 * absf(cos(shock_t * 34.0 + float(i) * 1.4))
+				fm.scale = Vector3(fj, 1.0, fj)
 			for i in range(_shockwaves.size()):
 				var rw: MeshInstance3D = _shockwaves[i]
-				var st := fposmod(shock_t * 1.4 + float(i) * 0.33, 1.0)
-				var s := lerpf(0.8, 12.0, st)
+				var st := fposmod(shock_t * 1.35 + float(i) * 0.33, 1.0)
+				var s := lerpf(0.8, 12.5, st * (2.0 - st))
 				rw.scale = Vector3(s, 1.0, s)
 		else:
 			_strike_light.light_energy = 0.0
@@ -386,11 +418,31 @@ func _build_stairway_to_heaven() -> void:
 
 	# 1. Bottom landing bridge connecting WP5 summit deck (z=11.4) to stair start (z=16.5)
 	add_slab.call(Vector3(stair_w + 0.6, 0.4, 6.2), Vector3(0.0, y_start - 0.15, 13.8), Vector3.ZERO, step_mat, true)
-	# Subtle golden entry pillars flanking the bottom step so players immediately spot it!
-	for sx in [-2.2, 2.2]:
-		add_slab.call(Vector3(0.55, 4.6, 0.55), Vector3(sx, y_start + 2.3, 12.6), Vector3.ZERO, rail_mat, false)
-		var orb := _add_sphere(_stair_group, 0.45, Vector3(sx, y_start + 4.9, 12.6), _mat_gate, 10, 8)
+	# Ornate golden entry pillars flanking the bottom step so players immediately spot it!
+	for sx in [-2.35, 2.35]:
+		# Stepped plinth
+		add_slab.call(Vector3(1.15, 0.55, 1.15), Vector3(sx, y_start + 0.25, 12.6), Vector3.ZERO, step_mat, false)
+		add_slab.call(Vector3(0.88, 0.45, 0.88), Vector3(sx, y_start + 0.72, 12.6), Vector3.ZERO, rail_mat, false)
+		# Fluted-proportion golden shaft
+		add_slab.call(Vector3(0.58, 4.4, 0.58), Vector3(sx, y_start + 3.1, 12.6), Vector3.ZERO, rail_mat, false)
+		# Stepped capital crown + glowing lantern orb
+		add_slab.call(Vector3(0.95, 0.32, 0.95), Vector3(sx, y_start + 5.42, 12.6), Vector3.ZERO, rail_mat, false)
+		var orb := _add_sphere(_stair_group, 0.44, Vector3(sx, y_start + 6.0, 12.6), _mat_gate, 10, 8)
 		orb.scale = Vector3.ONE
+		# Halo ring framing each entry lantern
+		var halo := MeshInstance3D.new()
+		var hm := TorusMesh.new()
+		hm.inner_radius = 0.62
+		hm.outer_radius = 0.72
+		hm.rings = 18
+		hm.ring_segments = 6
+		halo.mesh = hm
+		halo.material_override = _mat_gate
+		halo.position = Vector3(sx, y_start + 6.0, 12.6)
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_stair_group.add_child(halo)
+	# Entry arch beam welcoming climbers (high overhead so zero head clipping)
+	add_slab.call(Vector3(5.6, 0.42, 0.62), Vector3(0.0, y_start + 5.45, 12.6), Vector3.ZERO, rail_mat, false)
 
 	# 2. Sweeping 270-degree Golden Spiral Stairway (outside twin peaks -> zero clipping!)
 	# Visual horizontal pearl-gold treads + smooth continuous sloped collision chord for effortless walking!
@@ -433,6 +485,28 @@ func _build_stairway_to_heaven() -> void:
 				if i % 8 == 0:
 					_add_sphere(_stair_group, 0.24, Vector3(rx, y + 1.6, rz), _mat_gate, 8, 6)
 
+	# Subtle rising golden star-motes drifting up along the walkable Golden Stairway
+	var sm_rng := RandomNumberGenerator.new()
+	sm_rng.seed = 7777
+	var stair_mote_mesh := SphereMesh.new()
+	stair_mote_mesh.radius = 0.22
+	stair_mote_mesh.height = 0.44
+	stair_mote_mesh.radial_segments = 6
+	stair_mote_mesh.rings = 4
+	for i in range(28):
+		var sm := MeshInstance3D.new()
+		sm.mesh = stair_mote_mesh
+		sm.material_override = _mat_gate
+		sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_stair_group.add_child(sm)
+		_stair_motes.append({
+			"node": sm,
+			"t_off": float(i) / 28.0,
+			"radial_off": sm_rng.randf_range(-2.3, 2.3),
+			"y_off": sm_rng.randf_range(0.8, 3.8),
+			"speed": sm_rng.randf_range(0.055, 0.095),
+		})
+
 	# 3. Top Sky-Bridge running straight inward from (-16.5, 118, 0) to Portal Gate at (0, 118, 0)
 	add_slab.call(Vector3(18.5, 0.45, stair_w + 0.8), Vector3(-8.2, y_top - 0.15, 0.0), Vector3.ZERO, step_mat, true)
 	# Wide glowing sanctuary platform right at the Threshold Gate
@@ -449,25 +523,28 @@ func _build_stairway_to_heaven() -> void:
 	# 4. Luminous Threshold Gate of Heaven Archway (entering here triggers Divine Wrath!)
 	var gate_pillar_h := 7.2
 	for gz in [-3.2, 3.2]:
+		add_slab.call(Vector3(1.65, 0.65, 1.65), Vector3(0.0, y_top + 0.3, gz), Vector3.ZERO, step_mat, false)
 		add_slab.call(Vector3(1.1, gate_pillar_h, 1.1), Vector3(0.0, y_top + gate_pillar_h * 0.5, gz), Vector3.ZERO, rail_mat, false)
-		_add_sphere(_stair_group, 0.72, Vector3(0.0, y_top + gate_pillar_h + 0.55, gz), _mat_gate, 12, 8)
-	# Glowing golden lintel
-	add_slab.call(Vector3(1.4, 1.1, 7.8), Vector3(0.0, y_top + gate_pillar_h + 0.3, 0.0), Vector3.ZERO, rail_mat, false)
+		add_slab.call(Vector3(1.55, 0.45, 1.55), Vector3(0.0, y_top + gate_pillar_h - 0.1, gz), Vector3.ZERO, rail_mat, false)
+		_add_sphere(_stair_group, 0.72, Vector3(0.0, y_top + gate_pillar_h + 0.72, gz), _mat_gate, 12, 8)
+	# Glowing golden lintel + stepped crown
+	add_slab.call(Vector3(1.4, 1.05, 7.8), Vector3(0.0, y_top + gate_pillar_h + 0.3, 0.0), Vector3.ZERO, rail_mat, false)
+	add_slab.call(Vector3(1.1, 0.55, 6.0), Vector3(0.0, y_top + gate_pillar_h + 1.05, 0.0), Vector3.ZERO, step_mat, false)
 	# Translucent luminous golden portal veil inside the archway
-	var veil := MeshInstance3D.new()
+	_portal_veil = MeshInstance3D.new()
 	var vbx := BoxMesh.new()
 	vbx.size = Vector3(0.35, gate_pillar_h - 0.4, 5.6)
-	veil.mesh = vbx
-	var veil_mat := StandardMaterial3D.new()
-	veil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	veil_mat.albedo_color = Color(1.0, 0.94, 0.68, 0.52)
-	veil_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	veil_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	veil_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	veil.material_override = veil_mat
-	veil.position = Vector3(0.0, y_top + gate_pillar_h * 0.48, 0.0)
-	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_stair_group.add_child(veil)
+	_portal_veil.mesh = vbx
+	_portal_veil_mat = StandardMaterial3D.new()
+	_portal_veil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_portal_veil_mat.albedo_color = Color(1.0, 0.94, 0.68, 0.44)
+	_portal_veil_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_portal_veil_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_portal_veil_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_portal_veil.material_override = _portal_veil_mat
+	_portal_veil.position = Vector3(0.0, y_top + gate_pillar_h * 0.48, 0.0)
+	_portal_veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stair_group.add_child(_portal_veil)
 
 
 func _apply_visuals(elapsed: float) -> void:
@@ -484,12 +561,18 @@ func _apply_visuals(elapsed: float) -> void:
 	_citadel_mat.emission_energy_multiplier = lerpf(0.24, 1.85, _wrath) * _reveal * pulse
 
 	_ray_mat.set_shader_parameter("ray_color", Color(1.0, lerpf(0.89, 0.42, _wrath), lerpf(0.58, 0.16, _wrath), 1.0))
-	_ray_mat.set_shader_parameter("intensity", _reveal * lerpf(0.10, 0.22, _wrath) * pulse)
+	_ray_mat.set_shader_parameter("intensity", _reveal * lerpf(0.11, 0.22, _wrath) * pulse)
+	_ray_mat.set_shader_parameter("shimmer_strength", lerpf(0.30, 0.55, _wrath))
+	_ray_mat.set_shader_parameter("time_speed", lerpf(0.52, 1.65, _wrath))
+
+	if _portal_veil_mat != null:
+		var veil_pulse := 0.85 + 0.15 * sin(elapsed * 2.4)
+		_portal_veil_mat.albedo_color = Color(1.0, lerpf(0.94, 0.52, _wrath), lerpf(0.68, 0.18, _wrath), _reveal * 0.44 * veil_pulse)
 
 	_mat_gate.albedo_color = Color(1.0, lerpf(0.96, 0.60, _wrath), lerpf(0.78, 0.20, _wrath), _reveal * 0.85)
 	_mat_cloud.albedo_color = Color(lerpf(1.0, 0.55, _wrath), lerpf(0.96, 0.42, _wrath), lerpf(0.90, 0.34, _wrath), _reveal * 0.44)
 
-	_heaven_light.light_energy = _reveal * lerpf(2.2, 9.5, _wrath) * pulse
+	_heaven_light.light_energy = _reveal * lerpf(2.2, 8.5, _wrath) * pulse
 
 
 func update(delta: float, elapsed: float) -> void:
@@ -512,3 +595,18 @@ func update(delta: float, elapsed: float) -> void:
 		node.position = Vector3(sin(a) * r, y, cos(a) * r)
 		var s := 0.7 + 0.4 * sin(elapsed * 2.2 + a * 3.0)
 		node.scale = Vector3.ONE * s
+
+	# Animate subtle rising golden star-motes along the walkable Golden Stairway
+	var y_start := -51.9
+	var y_top := -26.0
+	var stair_r := 16.5
+	var total_angle := PI * 1.5
+	for sm in _stair_motes:
+		var node: Node3D = sm.node
+		var t := fposmod(float(sm.t_off) + elapsed * float(sm.speed), 1.0)
+		var ang := t * total_angle
+		var r := stair_r + float(sm.radial_off) + sin(elapsed * 1.5 + t * 12.0) * 0.35
+		var y := lerpf(y_start, y_top, t) + float(sm.y_off) + sin(elapsed * 2.4 + t * 18.0) * 0.45
+		node.position = Vector3(sin(ang) * r, y, cos(ang) * r)
+		var env := sin(t * PI)
+		node.scale = Vector3.ONE * (0.35 + 0.85 * env)
