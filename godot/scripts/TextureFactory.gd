@@ -306,6 +306,7 @@ static func create_all() -> Dictionary:
 	ext_mat.metallic_specular = 0.14
 	ext_mat.uv1_triplanar = true
 	ext_mat.uv1_scale = Vector3(0.11, 0.11, 0.11)
+	ext_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	ext_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# 512x512 darker warm interior ashlar vaulting
@@ -331,6 +332,7 @@ static func create_all() -> Dictionary:
 	int_mat.metallic_specular = 0.14
 	int_mat.uv1_triplanar = true
 	int_mat.uv1_scale = Vector3(0.13, 0.13, 0.13)
+	int_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	int_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# 512x512 courtyard sandstone pavers
@@ -356,6 +358,7 @@ static func create_all() -> Dictionary:
 	paver_mat.metallic_specular = 0.15
 	paver_mat.uv1_triplanar = true
 	paver_mat.uv1_scale = Vector3(0.16, 0.16, 0.16)
+	paver_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	paver_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# 256x256 charred / aged cedar wood
@@ -370,6 +373,7 @@ static func create_all() -> Dictionary:
 	wood_mat.metallic_specular = 0.16
 	wood_mat.uv1_triplanar = true
 	wood_mat.uv1_scale = Vector3(0.24, 0.24, 0.24)
+	wood_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	wood_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# 512x512 wind-rippled desert sand terrain
@@ -384,6 +388,7 @@ static func create_all() -> Dictionary:
 	terrain_mat.metallic = 0.0
 	terrain_mat.metallic_specular = 0.13
 	terrain_mat.uv1_scale = Vector3(34.0, 34.0, 1.0)
+	terrain_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	terrain_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# 256x256 weathered mudbrick adobe
@@ -402,6 +407,7 @@ static func create_all() -> Dictionary:
 	adobe_mat.metallic_specular = 0.14
 	adobe_mat.uv1_triplanar = true
 	adobe_mat.uv1_scale = Vector3(0.18, 0.18, 0.18)
+	adobe_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	adobe_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# Kiln-fired terracotta Babylonian brick
@@ -415,6 +421,7 @@ static func create_all() -> Dictionary:
 	brick_mat.metallic_specular = 0.15
 	brick_mat.uv1_triplanar = true
 	brick_mat.uv1_scale = Vector3(0.28, 0.28, 0.28)
+	brick_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	brick_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# Woven linen tent canvas
@@ -445,6 +452,7 @@ static func create_all() -> Dictionary:
 	water_mat.emission_enabled = true
 	water_mat.emission = Color(0.07, 0.20, 0.24)
 	water_mat.emission_energy_multiplier = 0.26
+	water_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	water_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	var puddle_mat := StandardMaterial3D.new()
@@ -470,6 +478,7 @@ static func create_all() -> Dictionary:
 	bronze_mat.roughness = 0.44
 	bronze_mat.metallic = 0.62
 	bronze_mat.metallic_specular = 0.46
+	bronze_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	bronze_mat.cull_mode = BaseMaterial3D.CULL_BACK
 
 	# Hand-thrown Mesopotamian terracotta ceramic

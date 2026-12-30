@@ -13,9 +13,6 @@
     "godot:export-web": "mkdir -p public/godot && godot --headless --path godot --export-release \"Web\" ../public/godot/index.html",
     "godot:export-linux": "mkdir -p build/linux && godot --headless --path godot --export-release \"Linux\" ../build/linux/tower-of-babel.x86_64"
   },
-  "dependencies": {
-    "three": "^0.172.0"
-  },
   "devDependencies": {
     "vite": "^6.0.0"
   }

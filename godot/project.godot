@@ -13,7 +13,7 @@ config_version=5
 config/name="The Tower of Babel"
 config/description="Walkable Tower of Babel built in Godot 4.8 with full 3D collision physics."
 run/main_scene="res://scenes/Main.tscn"
-config/features=PackedStringArray("4.8", "GL Compatibility")
+config/features=PackedStringArray("4.8", "Forward Plus")
 
 [display]
 
@@ -36,9 +36,12 @@ common/physics_interpolation=true
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.web="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
-lights_and_shadows/directional_shadow/size=2048
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
+anti_aliasing/quality/screen_space_aa=1
+anti_aliasing/quality/use_debanding=true
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 environment/defaults/default_clear_color=Color(0.55, 0.49, 0.41, 1)

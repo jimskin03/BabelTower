@@ -17,10 +17,44 @@ var _crane_groups: Array = []
 var _construction_ring: Node3D
 var _ring_segments: Array = []
 var _construction_dust: Array = []
+var _summit_bridge_vis: Node3D
+var _summit_bridge_body: StaticBody3D
 
 var current_progress: float = 1.0
 var current_build_height: float = 92.1
 var current_built_ramp_t: float = 1.0
+
+const RAMP_MAX_T := 1.0265
+const RAMP_END_Y := 91.96 # deck top = 91.96 + 0.14 = 92.10 (flush with SummitDeck!)
+
+
+func _get_ramp_pt(t: float) -> Dictionary:
+	# Keeps theta & y identical to BabelMath for t <= 0.88 so WP4 & physics tests stay exact,
+	# widens radial envelope smoothly so NO tier wall/cornice/buttress blocks the ramp deck,
+	# and climbs smoothly up to SummitDeck (y=92.10) exiting just left of Golden Stairway entry.
+	var total_angle := BabelMath.RAMP_TOTAL_TURNS * TAU
+	var theta := BabelMath.RAMP_START_THETA - t * total_angle
+
+	var y := 0.0
+	if t < 0.044:
+		y = (t / 0.044) * 7.6
+	elif t <= 0.88:
+		var u := (t - 0.044) / (1.0 - 0.044)
+		y = 7.6 + u * (BabelMath.RAMP_MAX_HEIGHT - 7.6)
+	else:
+		var y_88 := 7.6 + ((0.88 - 0.044) / (1.0 - 0.044)) * (BabelMath.RAMP_MAX_HEIGHT - 7.6)
+		var v := clampf((t - 0.88) / (RAMP_MAX_T - 0.88), 0.0, 1.0)
+		y = lerpf(y_88, RAMP_END_Y, v)
+
+	var rt := clampf(t, 0.0, 1.0)
+	var r := lerpf(45.2, 18.6, pow(rt, 0.96))
+	return {
+		"theta": theta,
+		"y": y,
+		"r": r,
+		"x": sin(theta) * r,
+		"z": cos(theta) * r,
+	}
 
 
 func _add_tri_cw(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, uv_scale: float = 0.1) -> void:
@@ -67,11 +101,48 @@ func _append_battered_segment(
 		_add_tri_cw(st, v[t[0]], v[t[1]], v[t[2]])
 
 
-func _append_solid_ring(st: SurfaceTool, inner_r: float, outer_r: float, y: float, segs: int = 48, thickness: float = 0.35) -> void:
+func _append_solid_ring(
+	st: SurfaceTool,
+	inner_r: float,
+	outer_r: float,
+	y: float,
+	segs: int = 48,
+	thickness: float = 0.35,
+	skip_ang_min: float = 0.0,
+	skip_ang_max: float = -1.0,
+	r_cut_min: float = 0.0,
+	r_cut_max: float = 0.0
+) -> void:
+	var has_cut := skip_ang_max > skip_ang_min and r_cut_max > r_cut_min
+	if not has_cut:
+		_append_solid_ring_band(st, inner_r, outer_r, y, segs, thickness, 0.0, -1.0)
+		return
+	# Emit unbroken inner walkway, cutout stairwell band, and unbroken outer wall-tie band
+	if r_cut_min > inner_r + 0.05:
+		_append_solid_ring_band(st, inner_r, r_cut_min, y, segs, thickness, 0.0, -1.0)
+	_append_solid_ring_band(st, r_cut_min, r_cut_max, y, segs, thickness, skip_ang_min, skip_ang_max)
+	if outer_r > r_cut_max + 0.05:
+		_append_solid_ring_band(st, r_cut_max, outer_r, y, segs, thickness, 0.0, -1.0)
+
+
+func _append_solid_ring_band(
+	st: SurfaceTool,
+	inner_r: float,
+	outer_r: float,
+	y: float,
+	segs: int,
+	thickness: float,
+	skip_ang_min: float,
+	skip_ang_max: float
+) -> void:
 	var yb := y - thickness
 	for i in range(segs):
 		var a0 := float(i) / float(segs) * TAU
 		var a1 := float(i + 1) / float(segs) * TAU
+		if skip_ang_max > skip_ang_min:
+			var amid := fposmod((a0 + a1) * 0.5, TAU)
+			if amid >= skip_ang_min and amid <= skip_ang_max:
+				continue
 		var t_in0 := Vector3(sin(a0) * inner_r, y, cos(a0) * inner_r)
 		var t_out0 := Vector3(sin(a0) * outer_r, y, cos(a0) * outer_r)
 		var t_in1 := Vector3(sin(a1) * inner_r, y, cos(a1) * inner_r)
@@ -286,11 +357,11 @@ func build(mats: Dictionary) -> void:
 
 	# 1. Stepped battered tiers (each tier has its own visual Node3D anchored at y0 + own StaticBody3D)
 	var gallery_by_tier := {
-		1: {"y": 16.05, "inner": 18.8, "outer": 31.0, "has_cols": true},
-		2: {"y": 30.05, "inner": 16.8, "outer": 26.8, "has_cols": true},
-		3: {"y": 44.05, "inner": 14.2, "outer": 22.8, "has_cols": true},
-		4: {"y": 57.05, "inner": 11.8, "outer": 19.0, "has_cols": false},
-		5: {"y": 69.05, "inner": 9.6, "outer": 15.4, "has_cols": false},
+		1: {"y": 16.05, "inner": 18.8, "outer": 31.0, "has_cols": true, "col_r": 20.6, "cut_a0": 1.38, "cut_a1": 2.15, "cut_r0": 25.5, "cut_r1": 29.7},
+		2: {"y": 30.05, "inner": 15.6, "outer": 26.8, "has_cols": true, "col_r": 17.2, "cut_a0": 3.22, "cut_a1": 3.98, "cut_r0": 21.9, "cut_r1": 25.7},
+		3: {"y": 44.05, "inner": 14.2, "outer": 22.8, "has_cols": true, "col_r": 16.2, "cut_a0": 4.92, "cut_a1": 5.68, "cut_r0": 18.0, "cut_r1": 21.8},
+		4: {"y": 57.05, "inner": 11.8, "outer": 19.0, "has_cols": false, "col_r": 0.0, "cut_a0": 0.0, "cut_a1": -1.0, "cut_r0": 0.0, "cut_r1": 0.0},
+		5: {"y": 69.05, "inner": 9.6, "outer": 15.4, "has_cols": false, "col_r": 0.0, "cut_a0": 0.0, "cut_a1": -1.0, "cut_r0": 0.0, "cut_r1": 0.0},
 	}
 
 	var unit_box := BoxMesh.new()
@@ -353,8 +424,8 @@ func build(mats: Dictionary) -> void:
 			if is_portal:
 				_append_battered_segment(wall_st, r_bot - 1.2, r_top, r_in, 6.4, h - 6.4, th0, th1)
 				for edge in [th0 + 0.015, th1 - 0.015]:
-					var jx := sin(edge) * (r_bot - 0.9)
-					var jz := cos(edge) * (r_bot - 0.9)
+					var jx := sin(edge) * (r_bot - 1.35)
+					var jz := cos(edge) * (r_bot - 1.35)
 					var jm := MeshInstance3D.new()
 					var jb := BoxMesh.new()
 					jb.size = Vector3(1.1, 6.8, 1.5)
@@ -365,11 +436,14 @@ func build(mats: Dictionary) -> void:
 					t_vis.add_child(jm)
 					_add_box_col(t_body, jb.size, jm.position, jm.rotation)
 
-				var ax := sin(th_mid) * (r_bot - 0.8)
-				var az := cos(th_mid) * (r_bot - 0.8)
+				# Keep portal lintel flush inside the outer wall so it NEVER blocks the exterior spiral ramp!
+				var lintel_d := r_bot - r_in - 0.6
+				var lintel_r := (r_bot + r_in) * 0.5 - 0.3
+				var ax := sin(th_mid) * lintel_r
+				var az := cos(th_mid) * lintel_r
 				var hm := MeshInstance3D.new()
 				var hb := BoxMesh.new()
-				hb.size = Vector3(6.8, 1.35, r_bot - r_in + 0.4)
+				hb.size = Vector3(6.8, 1.35, lintel_d)
 				hm.mesh = hb
 				hm.material_override = ext_mat
 				hm.position = Vector3(ax, 6.45, az)
@@ -385,14 +459,15 @@ func build(mats: Dictionary) -> void:
 				_append_battered_segment(wall_st, r_bot, r_top, r_in, 0.0, h, th0, th1)
 
 			var rib_step := 1 if t_idx == 0 else 2
-			if i % rib_step == 0 and not is_portal:
-				var r_mid := (r_bot + r_top) * 0.5 + 0.55
+			if i % rib_step == 0 and not is_portal and not is_doorway:
+				var r_mid := (r_bot + r_top) * 0.5 + 0.10
 				var bx := sin(th0) * r_mid
 				var bz := cos(th0) * r_mid
-				var bw := 2.1 if t_idx == 0 else 1.55
+				var bw := 2.0 if t_idx == 0 else 1.45
 				var bh := h * 0.96
-				var bd := 1.9
-				var b_rot := Vector3(0.14, th0, 0.0)
+				var bd := 1.45
+				# Negative X tilt leans the buttress top INWARD to hug the battered wall
+				var b_rot := Vector3(-0.14, th0, 0.0)
 				var b_pos := Vector3(bx, h * 0.48, bz)
 				var basis := Basis.from_euler(b_rot).scaled(Vector3(bw, bh, bd))
 				buttress_xforms.append(Transform3D(basis, b_pos))
@@ -403,7 +478,18 @@ func build(mats: Dictionary) -> void:
 		if gallery_by_tier.has(t_idx):
 			var gl: Dictionary = gallery_by_tier[t_idx]
 			var ly := 0.05
-			_append_solid_ring(cornice_st, gl.inner, gl.outer, ly, 48, 0.35)
+			_append_solid_ring(
+				cornice_st,
+				float(gl.inner),
+				float(gl.outer),
+				ly,
+				64,
+				0.35,
+				float(gl.cut_a0),
+				float(gl.cut_a1),
+				float(gl.cut_r0),
+				float(gl.cut_r1)
+			)
 
 			var rail := MeshInstance3D.new()
 			var tm := TorusMesh.new()
@@ -415,13 +501,22 @@ func build(mats: Dictionary) -> void:
 			rail.material_override = int_mat
 			rail.position = Vector3(0.0, ly + 0.9, 0.0)
 			t_vis.add_child(rail)
+			var rail_shape := tm.create_trimesh_shape()
+			if rail_shape != null:
+				rail_shape.backface_collision = true
+				var rcs := CollisionShape3D.new()
+				rcs.name = "GalleryBalustradeCol_%d" % t_idx
+				rcs.shape = rail_shape
+				rcs.position = rail.position
+				t_body.add_child(rcs)
 
 			if bool(gl.has_cols):
+				var col_rad: float = float(gl.col_r)
 				for i in range(12):
 					var a := float(i) / 12.0 * TAU
-					var cx: float = sin(a) * (float(gl.inner) + 2.0)
-					var cz: float = cos(a) * (float(gl.inner) + 2.0)
-					_add_cylinder_mesh_and_col(t_vis, t_body, int_mat, 0.75, 0.88, 13.6, Vector3(cx, ly + 6.8, cz), 10)
+					var cx: float = sin(a) * col_rad
+					var cz: float = cos(a) * col_rad
+					_add_cylinder_mesh_and_col(t_vis, t_body, int_mat, 0.72, 0.82, 13.6, Vector3(cx, ly + 6.8, cz), 10)
 
 		# Interior hoist beam & rope per upper tier
 		if t_idx >= 1:
@@ -434,6 +529,7 @@ func build(mats: Dictionary) -> void:
 			beam.position = Vector3(0.0, 6.0, 0.0)
 			beam.rotation.y = float(t_idx - 1) * 0.95
 			t_vis.add_child(beam)
+			_add_box_col(t_body, bb.size, beam.position, beam.rotation)
 
 			var rope := MeshInstance3D.new()
 			var rc := CylinderMesh.new()
@@ -476,13 +572,13 @@ func build(mats: Dictionary) -> void:
 			b_mmi.multimesh = b_mm
 			t_vis.add_child(b_mmi)
 
-		# Curved stone staircases attached to their owning tier
+		# Curved stone staircases attached to their owning tier (shifted inside upper-tier walls, ending with a flush lip!)
 		if t_idx == 0:
-			_build_curved_staircase(t_vis, t_body, paver_mat, 0.1, 16.1, 29.8, 0.45, 2.05, 4.0)
+			_build_curved_staircase(t_vis, t_body, paver_mat, 0.08, 16.08, 27.6, 0.45, 2.02, 3.6)
 		elif t_idx == 1:
-			_build_curved_staircase(t_vis, t_body, paver_mat, 0.1, 14.1, 25.4, 2.35, 3.85, 3.6)
+			_build_curved_staircase(t_vis, t_body, paver_mat, 0.05, 14.08, 23.8, 2.35, 3.88, 3.2)
 		elif t_idx == 2:
-			_build_curved_staircase(t_vis, t_body, paver_mat, 0.1, 14.1, 21.6, 4.15, 5.55, 3.4)
+			_build_curved_staircase(t_vis, t_body, paver_mat, 0.05, 14.08, 19.9, 4.15, 5.55, 3.2)
 
 		_tier_groups.append({
 			"visual": t_vis,
@@ -505,8 +601,9 @@ func build(mats: Dictionary) -> void:
 	_summit_body.collision_mask = 0
 	add_child(_summit_body)
 
-	_build_peak_cluster(_summit_visual, _summit_body, ext_mat, -7.2, 1.5, 0.0, 20.5, 0.3)
-	_build_peak_cluster(_summit_visual, _summit_body, ext_mat, 7.8, -1.8, 0.0, 17.5, 1.8)
+	# Kept cleanly inside r <= 13.8m so Golden Stairway (r=16.5) & landing bridges are 100% unobstructed!
+	_build_peak_cluster(_summit_visual, _summit_body, ext_mat, -6.0, 1.0, 0.0, 20.5, 0.3)
+	_build_peak_cluster(_summit_visual, _summit_body, ext_mat, 6.2, -1.2, 0.0, 17.5, 1.8)
 	var sum_st := SurfaceTool.new()
 	sum_st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_append_solid_ring(sum_st, 4.2, 15.2, 0.6, 32, 0.4)
@@ -528,20 +625,25 @@ func build(mats: Dictionary) -> void:
 		var th := atan2(mid.x, mid.z)
 		return not (t < 0.055 and absf(th) < 0.135)
 
-	var slice_bounds := [0.0, 0.145, 0.285, 0.445, 0.595, 0.735, 0.875, 1.0]
+	var slice_bounds := [0.0, 0.145, 0.285, 0.445, 0.595, 0.735, 0.875, RAMP_MAX_T]
 	for si in range(7):
 		var t_a: float = slice_bounds[si]
-		var t_b: float = slice_bounds[si + 1]
-		var samples := 54
+		var t_b: float = slice_bounds[si + 1] + (0.002 if si == 6 else 0.0)
+		var samples := 64 if si == 6 else 54
 		var pts: Array[Vector3] = []
+		var deck_pts: Array[Vector3] = []
 		var y_min := 999.0
 		for i in range(samples + 1):
 			var tt := lerpf(t_a, t_b, float(i) / float(samples))
-			var rp := BabelMath.get_ramp_point(tt)
+			var rp := _get_ramp_pt(tt)
 			var ry := float(rp.y) + 0.14
 			if ry < y_min:
 				y_min = ry
-			pts.append(Vector3(rp.x, ry, rp.z))
+			var p := Vector3(rp.x, ry, rp.z)
+			pts.append(p)
+			# Extend walkable deck slightly inward so there is zero slot/gap against the tower wall
+			var rv := Vector3(rp.x, 0.0, rp.z).normalized()
+			deck_pts.append(p - rv * 0.6)
 
 		var r_vis := Node3D.new()
 		r_vis.name = "RampSliceVisual_%d" % si
@@ -553,7 +655,7 @@ func build(mats: Dictionary) -> void:
 		r_body.collision_mask = 0
 		add_child(r_body)
 
-		var deck_mesh := _build_solid_ribbon_mesh(pts, BabelMath.RAMP_WIDTH * 0.5, 0.22)
+		var deck_mesh := _build_solid_ribbon_mesh(deck_pts, BabelMath.RAMP_WIDTH * 0.5 + 0.6, 0.22)
 		var deck_mi := MeshInstance3D.new()
 		deck_mi.name = "SpiralRampDeck_%d" % si
 		deck_mi.mesh = deck_mesh
@@ -569,7 +671,7 @@ func build(mats: Dictionary) -> void:
 			r_vis.add_child(p_mi)
 			_add_trimesh_collider(r_body, parapet_mesh, "SpiralRampParapetCol_%d" % si, true)
 
-		var retain_mesh := _build_ramp_wall_mesh(pts, -0.10, -0.18, "retain", BabelMath.RAMP_WIDTH - 0.24, t_a, t_b - t_a, skip_portal)
+		var retain_mesh := _build_ramp_wall_mesh(pts, -0.35, -0.18, "retain", BabelMath.RAMP_WIDTH + 0.30, t_a, t_b - t_a, skip_portal)
 		if retain_mesh != null:
 			var rt_mi := MeshInstance3D.new()
 			rt_mi.mesh = retain_mesh
@@ -577,7 +679,7 @@ func build(mats: Dictionary) -> void:
 			r_vis.add_child(rt_mi)
 			_add_trimesh_collider(r_body, retain_mesh, "SpiralRampRetainCol_%d" % si, true)
 
-		var bridge_mesh := _build_ramp_wall_mesh(pts, -0.10, -0.18, "bridge", BabelMath.RAMP_WIDTH - 0.24, t_a, t_b - t_a, keep_portal)
+		var bridge_mesh := _build_ramp_wall_mesh(pts, -0.35, -0.18, "bridge", BabelMath.RAMP_WIDTH + 0.30, t_a, t_b - t_a, keep_portal)
 		if bridge_mesh != null:
 			var br_mi := MeshInstance3D.new()
 			br_mi.mesh = bridge_mesh
@@ -593,10 +695,53 @@ func build(mats: Dictionary) -> void:
 			"idx": si,
 		})
 
+	# Summit Ramp Landing Bridge connecting ramp end (t=RAMP_MAX_T, y=92.10, r=18.6) -> SummitDeck (r=13.0)
+	var end_rp := _get_ramp_pt(RAMP_MAX_T)
+	var end_th: float = float(end_rp.theta)
+	var end_y: float = float(end_rp.y) + 0.14
+	_summit_bridge_vis = Node3D.new()
+	_summit_bridge_vis.name = "SummitLandingBridgeVis"
+	add_child(_summit_bridge_vis)
+	_summit_bridge_body = StaticBody3D.new()
+	_summit_bridge_body.name = "SummitLandingBridgeBody"
+	_summit_bridge_body.collision_layer = 1
+	_summit_bridge_body.collision_mask = 0
+	add_child(_summit_bridge_body)
+
+	# Summit Ramp Landing Bridge connecting ramp INNER edge (r=16.0) straight onto SummitDeck (r=12.4)
+	# Stopped at r=16.2 so its side NEVER blocks climbers arriving along the final ascending ramp curve!
+	var sb_len := 4.4
+	var sb_w := 5.2
+	var sb_mid_r := 14.3
+	var sb_pos := Vector3(sin(end_th) * sb_mid_r, end_y - 0.18, cos(end_th) * sb_mid_r)
+	var sb_rot := Vector3(0.0, end_th, 0.0)
+	var sb_mi := MeshInstance3D.new()
+	var sb_bx := BoxMesh.new()
+	sb_bx.size = Vector3(sb_w, 0.32, sb_len)
+	sb_mi.mesh = sb_bx
+	sb_mi.material_override = paver_mat
+	sb_mi.position = sb_pos
+	sb_mi.rotation = sb_rot
+	_summit_bridge_vis.add_child(sb_mi)
+	_add_box_col(_summit_bridge_body, sb_bx.size, sb_pos, sb_rot)
+
+	# End-stop parapet closing the ramp beyond end_th (local X = -sb_w*0.5) cleanly
+	var perp_dir := Vector3(cos(end_th), 0.0, -sin(end_th))
+	var cap_pos := Vector3(sin(end_th) * 18.6, end_y + 0.52, cos(end_th) * 18.6) - perp_dir * 1.8
+	var cap_mi := MeshInstance3D.new()
+	var cap_bx := BoxMesh.new()
+	cap_bx.size = Vector3(0.65, 1.15, 5.8)
+	cap_mi.mesh = cap_bx
+	cap_mi.material_override = ext_mat
+	cap_mi.position = cap_pos
+	cap_mi.rotation = sb_rot
+	_summit_bridge_vis.add_child(cap_mi)
+	_add_box_col(_summit_bridge_body, cap_bx.size, cap_pos, sb_rot)
+
 	# Ground approach wedge (always visible)
 	var wedge_pts: Array[Vector3] = [
-		Vector3(sin(BabelMath.RAMP_START_THETA + 0.18) * 45.2, 0.05, cos(BabelMath.RAMP_START_THETA + 0.18) * 45.2),
-		Vector3(sin(BabelMath.RAMP_START_THETA) * 45.2, 0.16, cos(BabelMath.RAMP_START_THETA) * 45.2),
+		Vector3(sin(BabelMath.RAMP_START_THETA + 0.22) * 45.2, 0.02, cos(BabelMath.RAMP_START_THETA + 0.22) * 45.2),
+		Vector3(sin(BabelMath.RAMP_START_THETA) * 45.2, 0.14, cos(BabelMath.RAMP_START_THETA) * 45.2),
 	]
 	var wedge_mesh := _build_solid_ribbon_mesh(wedge_pts, BabelMath.RAMP_WIDTH * 0.52, 0.22)
 	var wedge_mi := MeshInstance3D.new()
@@ -624,16 +769,7 @@ func build(mats: Dictionary) -> void:
 	_add_cylinder_mesh_and_col(self, static_body, paver_mat, 4.4, 4.9, 0.85, Vector3(0.0, 1.1, 0.0))
 	for m in range(6):
 		var r := 1.65 - float(m) * 0.24
-		var mini := MeshInstance3D.new()
-		var mc := CylinderMesh.new()
-		mc.top_radius = r - 0.1
-		mc.bottom_radius = r
-		mc.height = 0.42
-		mc.radial_segments = 16
-		mini.mesh = mc
-		mini.material_override = ext_mat
-		mini.position = Vector3(0.0, 1.7 + float(m) * 0.4, 0.0)
-		add_child(mini)
+		_add_cylinder_mesh_and_col(self, static_body, ext_mat, r - 0.1, r, 0.42, Vector3(0.0, 1.7 + float(m) * 0.4, 0.0), 16)
 
 	var col_radius := 21.5
 	for i in range(16):
@@ -661,6 +797,7 @@ func build(mats: Dictionary) -> void:
 		cap.position = Vector3(px, 15.35, pz)
 		cap.rotation.y = a
 		add_child(cap)
+		_add_box_col(static_body, cb.size, cap.position, cap.rotation)
 
 		if i % 2 == 0:
 			_add_torch(bronze_mat, Vector3(sin(a) * (col_radius - 2.3), 0.08, cos(a) * (col_radius - 2.3)))
@@ -699,17 +836,17 @@ func build(mats: Dictionary) -> void:
 	# 5. Tier-linked Scaffolding
 	_build_scaffolding(wood_mat)
 
-	# 6. Wooden Jib Cranes linked to tier height
+	# 6. Wooden Jib Cranes linked to tier height (angled cleanly so booms NEVER poke into the spiral ramp!)
 	var crane_placements := [
-		{"pos": Vector3(-32.2, 30.0, 10.2), "yaw": -1.15, "scale": 1.05, "tier": 1},
-		{"pos": Vector3(-23.0, 57.0, 6.5), "yaw": -1.45, "scale": 0.95, "tier": 3},
-		{"pos": Vector3(26.2, 44.0, 11.4), "yaw": 1.18, "scale": 1.0, "tier": 2},
-		{"pos": Vector3(20.6, 57.0, 10.2), "yaw": 1.05, "scale": 0.92, "tier": 3},
+		{"pos": Vector3(-32.2, 30.0, 10.2), "yaw": -1.15, "scale": 0.98, "tier": 1},
+		{"pos": Vector3(-23.0, 57.0, 6.5), "yaw": -1.45, "scale": 0.92, "tier": 3},
+		{"pos": Vector3(26.2, 44.0, 11.4), "yaw": 2.15, "scale": 0.95, "tier": 2},
+		{"pos": Vector3(20.6, 57.0, 10.2), "yaw": 1.05, "scale": 0.88, "tier": 3},
 		{"pos": Vector3(16.2, 69.0, 8.6), "yaw": 0.92, "scale": 0.85, "tier": 4},
-		{"pos": Vector3(-14.8, 69.0, 10.8), "yaw": -0.92, "scale": 0.88, "tier": 4},
+		{"pos": Vector3(-14.8, 69.0, 10.8), "yaw": -0.92, "scale": 0.86, "tier": 4},
 		{"pos": Vector3(10.5, 92.0, 4.0), "yaw": 0.65, "scale": 0.85, "tier": 6},
 		{"pos": Vector3(-9.5, 92.0, -4.2), "yaw": -2.1, "scale": 0.82, "tier": 6},
-		{"pos": Vector3(2.0, 81.0, -14.8), "yaw": 3.1, "scale": 0.9, "tier": 5},
+		{"pos": Vector3(2.0, 81.0, -14.8), "yaw": 3.1, "scale": 0.88, "tier": 5},
 	]
 	for idx in range(crane_placements.size()):
 		var cp: Dictionary = crane_placements[idx]
@@ -806,9 +943,9 @@ func _build_peak_cluster(
 ) -> void:
 	for i in range(14):
 		var a := float(i) / 14.0 * TAU + seed_off
-		var dist := 2.0 + float(i % 3) * 2.2
-		var w := 3.2 + float(i % 4) * 1.1
-		var d := 2.8 + float(i % 3) * 1.0
+		var dist := 1.6 + float(i % 3) * 1.45
+		var w := 2.6 + float(i % 4) * 0.65
+		var d := 2.4 + float(i % 3) * 0.6
 		var h := peak_h * (0.45 + 0.55 * absf(sin(float(i) * 1.7 + seed_off)))
 		var mi := MeshInstance3D.new()
 		var bx := BoxMesh.new()
@@ -862,6 +999,9 @@ func _build_curved_staircase(
 		var th := lerpf(th_start, th_end, t)
 		var y := lerpf(y_start, y_end, t)
 		pts.append(Vector3(sin(th) * radius, y, cos(th) * radius))
+	# Flush flat exit lip extending across the gallery floor edge so feet glide onto the gallery with zero snag
+	var th_lip := th_end + 0.22
+	pts.append(Vector3(sin(th_lip) * radius, y_end, cos(th_lip) * radius))
 
 	var deck_mesh := _build_solid_ribbon_mesh(pts, width * 0.5, 0.22)
 	var deck_mi := MeshInstance3D.new()
@@ -893,6 +1033,16 @@ func _build_curved_staircase(
 func _add_torch(bronze_mat: StandardMaterial3D, pos: Vector3) -> void:
 	var g := Node3D.new()
 	g.position = pos
+
+	# Solid collider for bronze brazier pedestal, stand & bowl
+	var t_body := StaticBody3D.new()
+	t_body.name = "BrazierBody"
+	t_body.collision_layer = 1
+	t_body.collision_mask = 0
+	g.add_child(t_body)
+	_add_cyl_col(t_body, 0.56, 0.20, Vector3(0.0, 0.10, 0.0))
+	_add_cyl_col(t_body, 0.40, 1.15, Vector3(0.0, 0.72, 0.0))
+	_add_cyl_col(t_body, 0.66, 0.40, Vector3(0.0, 1.40, 0.0))
 
 	# Stepped bronze pedestal base
 	var base := MeshInstance3D.new()
@@ -1012,22 +1162,24 @@ func _add_torch(bronze_mat: StandardMaterial3D, pos: Vector3) -> void:
 
 
 func _build_scaffolding(wood_mat: StandardMaterial3D) -> void:
+	# Placed safely OUTSIDE the exterior spiral ramp parapet (zero ramp obstruction!)
+	# with solid timber poles grounded down to y=0.0 and solid platforms/ledgers.
 	var specs := [
-		{"theta": -0.58, "r": 43.2, "y": 0.0, "levels": 9, "w": 12.5, "d": 3.4, "tier": 0},
-		{"theta": 0.92, "r": 43.2, "y": 0.0, "levels": 7, "w": 11.5, "d": 3.4, "tier": 0},
-		{"theta": 0.68, "r": 34.4, "y": 26.0, "levels": 7, "w": 11.0, "d": 3.2, "tier": 1},
-		{"theta": -0.92, "r": 34.0, "y": 30.0, "levels": 7, "w": 10.0, "d": 3.2, "tier": 2},
-		{"theta": 0.18, "r": 24.4, "y": 55.0, "levels": 8, "w": 16.0, "d": 3.2, "tier": 3},
-		{"theta": -0.35, "r": 24.4, "y": 57.0, "levels": 7, "w": 13.0, "d": 3.0, "tier": 4},
-		{"theta": 0.85, "r": 24.2, "y": 56.0, "levels": 7, "w": 12.0, "d": 3.0, "tier": 4},
-		{"theta": -1.15, "r": 22.8, "y": 62.0, "levels": 7, "w": 11.0, "d": 2.9, "tier": 4},
-		{"theta": 2.2, "r": 23.0, "y": 58.0, "levels": 7, "w": 12.0, "d": 3.0, "tier": 4},
-		{"theta": -2.5, "r": 22.6, "y": 60.0, "levels": 6, "w": 12.0, "d": 3.0, "tier": 4},
-		{"theta": -0.15, "r": 16.2, "y": 80.0, "levels": 8, "w": 13.5, "d": 3.0, "tier": 6},
-		{"theta": 0.72, "r": 16.0, "y": 80.0, "levels": 8, "w": 12.0, "d": 2.9, "tier": 6},
-		{"theta": -1.02, "r": 16.0, "y": 81.0, "levels": 7, "w": 11.0, "d": 2.8, "tier": 6},
-		{"theta": 1.85, "r": 15.8, "y": 82.0, "levels": 7, "w": 11.0, "d": 2.8, "tier": 6},
-		{"theta": -2.4, "r": 15.8, "y": 81.0, "levels": 7, "w": 12.0, "d": 2.8, "tier": 6},
+		{"theta": -0.58, "y": 0.0, "levels": 9, "w": 12.0, "d": 3.2, "tier": 0},
+		{"theta": 0.92, "y": 0.0, "levels": 7, "w": 11.0, "d": 3.2, "tier": 0},
+		{"theta": 0.68, "y": 26.0, "levels": 7, "w": 10.5, "d": 3.0, "tier": 1},
+		{"theta": -0.92, "y": 30.0, "levels": 7, "w": 10.0, "d": 3.0, "tier": 2},
+		{"theta": 0.18, "y": 55.0, "levels": 8, "w": 14.0, "d": 3.0, "tier": 3},
+		{"theta": -0.35, "y": 57.0, "levels": 7, "w": 12.0, "d": 2.9, "tier": 4},
+		{"theta": 0.85, "y": 56.0, "levels": 7, "w": 11.5, "d": 2.9, "tier": 4},
+		{"theta": -1.15, "y": 62.0, "levels": 7, "w": 10.5, "d": 2.8, "tier": 4},
+		{"theta": 2.2, "y": 58.0, "levels": 7, "w": 11.5, "d": 2.9, "tier": 4},
+		{"theta": -2.5, "y": 60.0, "levels": 6, "w": 11.5, "d": 2.9, "tier": 4},
+		{"theta": -0.15, "y": 80.0, "levels": 8, "w": 12.5, "d": 2.8, "tier": 6},
+		{"theta": 0.72, "y": 80.0, "levels": 8, "w": 11.5, "d": 2.8, "tier": 6},
+		{"theta": -1.02, "y": 81.0, "levels": 7, "w": 10.5, "d": 2.8, "tier": 6},
+		{"theta": 1.85, "y": 82.0, "levels": 7, "w": 10.5, "d": 2.8, "tier": 6},
+		{"theta": -2.4, "y": 81.0, "levels": 7, "w": 11.5, "d": 2.8, "tier": 6},
 	]
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
@@ -1036,40 +1188,62 @@ func _build_scaffolding(wood_mat: StandardMaterial3D) -> void:
 	for si in range(specs.size()):
 		var s: Dictionary = specs[si]
 		var th: float = s.theta
-		var cx: float = sin(th) * float(s.r)
-		var cz: float = cos(th) * float(s.r)
 		var y_bot: float = s.y
 		var levels: int = s.levels
 		var w: float = s.w
 		var d: float = s.d
+		# Compute exact spiral ramp radius at scaffold base height and sit cleanly outside parapet (+0.7m gap)
+		var t_base := 0.0
+		if y_bot > 0.1:
+			t_base = clampf(0.044 + (y_bot - 7.6) / (BabelMath.RAMP_MAX_HEIGHT - 7.6) * (1.0 - 0.044), 0.0, 1.0)
+		var ramp_r_at_base: float = float(_get_ramp_pt(t_base).r)
+		var r: float = ramp_r_at_base + BabelMath.RAMP_WIDTH * 0.5 + d * 0.5 + 0.70
+
+		var cx: float = sin(th) * r
+		var cz: float = cos(th) * r
 		var level_h := 3.6
 		var total_h := float(levels) * level_h
 		var cos_y := cos(th)
 		var sin_y := sin(th)
 
+		var scaf_body := StaticBody3D.new()
+		scaf_body.name = "ScaffoldBody_%d" % si
+		scaf_body.collision_layer = 1
+		scaf_body.collision_mask = 0
+		add_child(scaf_body)
+
 		var xforms: Array[Transform3D] = []
 		var to_w := func(lx: float, ly: float, lz: float) -> Vector3:
 			return Vector3(cx + lx * cos_y + lz * sin_y, y_bot + ly, cz - lx * sin_y + lz * cos_y)
 
+		var pole_rot := Vector3(0.0, th, 0.0)
 		for i in range(4):
 			var lx := -w * 0.5 + (float(i) / 3.0) * w
 			for lz in [-d * 0.5, d * 0.5]:
-				var b := Basis.from_euler(Vector3(0.0, th, 0.0)).scaled(Vector3(0.22, total_h + 1.2, 0.22))
-				xforms.append(Transform3D(b, to_w.call(lx, total_h * 0.5, lz)))
+				var pole_h := total_h + 1.2 + y_bot
+				var pole_cy := (total_h + 1.2 - y_bot) * 0.5
+				var p_pos: Vector3 = to_w.call(lx, pole_cy, lz)
+				var b := Basis.from_euler(pole_rot).scaled(Vector3(0.24, pole_h, 0.24))
+				xforms.append(Transform3D(b, p_pos))
+				_add_box_col(scaf_body, Vector3(0.24, pole_h, 0.24), p_pos, pole_rot)
 
 		for l in range(1, levels + 1):
 			var ly := float(l) * level_h
 			for lz in [-(d * 0.5 + 0.13), (d * 0.5 + 0.13)]:
-				var b := Basis.from_euler(Vector3(0.0, th, 0.0)).scaled(Vector3(w + 0.5, 0.18, 0.16))
-				xforms.append(Transform3D(b, to_w.call(0.0, ly, lz)))
+				var l_pos: Vector3 = to_w.call(0.0, ly, lz)
+				var b := Basis.from_euler(pole_rot).scaled(Vector3(w + 0.5, 0.18, 0.16))
+				xforms.append(Transform3D(b, l_pos))
+				_add_box_col(scaf_body, Vector3(w + 0.5, 0.18, 0.16), l_pos, pole_rot)
 			for i in range(3):
 				var lx := -w * 0.5 + ((float(i) + 0.5) / 3.0) * w
 				var z_ang := 0.72 if (i + l) % 2 == 0 else -0.72
 				var b := Basis.from_euler(Vector3(0.0, th, z_ang)).scaled(Vector3(w / 3.0 * 1.38, 0.12, 0.10))
 				xforms.append(Transform3D(b, to_w.call(lx, ly - level_h * 0.5, d * 0.5 + 0.25)))
 			if l % 2 == 0 or l == levels:
-				var b := Basis.from_euler(Vector3(0.0, th, 0.0)).scaled(Vector3(w + 0.15, 0.14, d + 0.06))
-				xforms.append(Transform3D(b, to_w.call(0.0, ly + 0.16, 0.0)))
+				var pf_pos: Vector3 = to_w.call(0.0, ly + 0.16, 0.0)
+				var b := Basis.from_euler(pole_rot).scaled(Vector3(w + 0.15, 0.16, d + 0.06))
+				xforms.append(Transform3D(b, pf_pos))
+				_add_box_col(scaf_body, Vector3(w + 0.15, 0.16, d + 0.06), pf_pos, pole_rot)
 
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -1082,7 +1256,7 @@ func _build_scaffolding(wood_mat: StandardMaterial3D) -> void:
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
-		_scaffolding_groups.append({"node": mmi, "tier": int(s.tier)})
+		_scaffolding_groups.append({"node": mmi, "body": scaf_body, "tier": int(s.tier)})
 
 
 func _add_crane(
@@ -1100,12 +1274,19 @@ func _add_crane(
 	g.rotation.y = yaw
 	g.scale = Vector3.ONE * s
 
+	var c_body := StaticBody3D.new()
+	c_body.name = "CraneBody"
+	c_body.collision_layer = 1
+	c_body.collision_mask = 0
+	g.add_child(c_body)
+
 	var mast := MeshInstance3D.new()
 	var mb := BoxMesh.new(); mb.size = Vector3(0.65, 11.5, 0.65)
 	mast.mesh = mb
 	mast.material_override = wood_mat
 	mast.position.y = 5.75
 	g.add_child(mast)
+	_add_box_col(c_body, mb.size, mast.position, mast.rotation)
 
 	var boom := MeshInstance3D.new()
 	var bb := BoxMesh.new(); bb.size = Vector3(0.45, 0.55, 14.5)
@@ -1114,6 +1295,7 @@ func _add_crane(
 	boom.position = Vector3(0.0, 12.2, 4.4)
 	boom.rotation.x = -0.58
 	g.add_child(boom)
+	_add_box_col(c_body, bb.size, boom.position, boom.rotation)
 
 	# Diagonal timber brace + rear stone counterweight for authentic jib-crane silhouette
 	var strut := MeshInstance3D.new()
@@ -1123,6 +1305,7 @@ func _add_crane(
 	strut.position = Vector3(0.0, 9.6, 2.3)
 	strut.rotation.x = -0.78
 	g.add_child(strut)
+	_add_box_col(c_body, sb.size, strut.position, strut.rotation)
 
 	var cw := MeshInstance3D.new()
 	var cwb := BoxMesh.new(); cwb.size = Vector3(1.1, 1.3, 1.1)
@@ -1130,6 +1313,12 @@ func _add_crane(
 	cw.material_override = stone_mat
 	cw.position = Vector3(0.0, 8.6, -1.6)
 	g.add_child(cw)
+	var cw_col := CollisionShape3D.new()
+	var cw_bx := BoxShape3D.new()
+	cw_bx.size = cwb.size
+	cw_col.shape = cw_bx
+	cw_col.position = cw.position
+	c_body.add_child(cw_col)
 
 	# Rotating wooden pulley sheave at boom tip
 	var pulley := MeshInstance3D.new()
@@ -1140,6 +1329,14 @@ func _add_crane(
 	pulley.position = Vector3(0.0, 15.85, 10.2)
 	pulley.rotation.z = PI * 0.5
 	g.add_child(pulley)
+	var pul_col := CollisionShape3D.new()
+	var pul_cy := CylinderShape3D.new()
+	pul_cy.radius = 0.52
+	pul_cy.height = 0.24
+	pul_col.shape = pul_cy
+	pul_col.position = pulley.position
+	pul_col.rotation = pulley.rotation
+	c_body.add_child(pul_col)
 
 	var pendulum := Node3D.new()
 	pendulum.position = Vector3(0.0, 15.85, 10.3)
@@ -1161,8 +1358,8 @@ func _add_crane(
 
 	g.add_child(pendulum)
 	add_child(g)
-	_cranes.append({"node": pendulum, "phase": phase, "blk": blk, "rope": rope, "pulley": pulley, "cw": cw})
-	_crane_groups.append({"node": g, "tier": tier_idx})
+	_cranes.append({"node": pendulum, "phase": phase, "blk": blk, "rope": rope, "pulley": pulley, "cw": cw, "cw_col": cw_col})
+	_crane_groups.append({"node": g, "body": c_body, "tier": tier_idx})
 
 
 func set_build_progress(progress: float, strike_collapse: float = 0.0) -> void:
@@ -1202,6 +1399,7 @@ func set_build_progress(progress: float, strike_collapse: float = 0.0) -> void:
 			max_built_tier = maxi(max_built_tier, idx)
 
 	# Summit crown & deck rises during final stretch [0.88..1.0]
+	var summit_ready := false
 	if _summit_visual != null and _summit_body != null:
 		var s_t := clampf((eff - 0.88) / 0.12, 0.0, 1.0)
 		if s_t <= 0.005:
@@ -1213,6 +1411,11 @@ func set_build_progress(progress: float, strike_collapse: float = 0.0) -> void:
 			_summit_body.collision_layer = 1 if s_t >= 0.4 else 0
 			if s_t >= 0.99:
 				max_y = 92.1
+				summit_ready = true
+
+	if _summit_bridge_vis != null and _summit_bridge_body != null:
+		_summit_bridge_vis.visible = summit_ready
+		_summit_bridge_body.collision_layer = 1 if summit_ready else 0
 
 	# Spiral ramp slices match tier growth
 	var max_rt := 0.145
@@ -1231,19 +1434,27 @@ func set_build_progress(progress: float, strike_collapse: float = 0.0) -> void:
 		if built:
 			max_rt = maxf(max_rt, float(rs.t_b))
 
-	# Show scaffolding & cranes only on built/active tiers
+	# Show scaffolding & cranes only on built/active tiers (and toggle their solid colliders cleanly!)
 	for sg in _scaffolding_groups:
 		var n: Node3D = sg.node
+		var sb: StaticBody3D = sg.body
 		var t_req: int = int(sg.tier)
-		n.visible = (t_req == 0) or (t_req <= max_built_tier and eff < 0.995)
+		var vis := (t_req == 0) or (t_req <= max_built_tier and eff < 0.995)
 		if eff >= 0.995 and t_req >= 6:
 			# Hide high summit scaffolding once tower reaches radiant completion
-			n.visible = false
+			vis = false
+		n.visible = vis
+		if sb != null:
+			sb.collision_layer = 1 if vis else 0
 
 	for cg in _crane_groups:
 		var n: Node3D = cg.node
+		var cb: StaticBody3D = cg.body
 		var t_req: int = int(cg.tier)
-		n.visible = (t_req <= max_built_tier + 1) and (eff < 0.995 or t_req < 5)
+		var vis := (t_req <= max_built_tier + 1) and (eff < 0.995 or t_req < 5)
+		n.visible = vis
+		if cb != null:
+			cb.collision_layer = 1 if vis else 0
 
 	current_build_height = max_y
 	current_built_ramp_t = clampf(max_rt, 0.145, 1.0)
@@ -1288,6 +1499,9 @@ func update(elapsed: float) -> void:
 		pulley.rotation.x = hoist_wave * 4.2
 		var cw: Node3D = c.cw
 		cw.position.y = 8.6 - hoist_offset * 0.35
+		var cw_col: CollisionShape3D = c.cw_col
+		if cw_col != null:
+			cw_col.position.y = cw.position.y
 
 	for f_info in _flames:
 		var f_out: MeshInstance3D = f_info.outer

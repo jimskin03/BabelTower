@@ -22,6 +22,15 @@ var _cycle_fill: ColorRect
 var _cycle_panel: PanelContainer
 var _skip_btn: Button
 var _flash_rect: ColorRect
+var _interact_prompt: PanelContainer
+var _interact_label: Label
+var _dialogue_panel: PanelContainer
+var _dialogue_speaker: Label
+var _dialogue_role: Label
+var _dialogue_counter: Label
+var _dialogue_text: Label
+var _dialogue_footer: Label
+var _dialogue_divider: ColorRect
 
 # Cohesive Babylonian palette: Ishtar lapis-obsidian, temple gold, warm ivory, desert bronze
 const GOLD := Color(0.92, 0.76, 0.42)
@@ -245,6 +254,120 @@ func _build_hud() -> void:
 	ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(ch)
 
+	# === INTERACTION PROMPT PILL (centered slightly below reticle) ===
+	var prompt_wrap := CenterContainer.new()
+	prompt_wrap.set_anchors_preset(Control.PRESET_CENTER)
+	prompt_wrap.offset_left = -220
+	prompt_wrap.offset_right = 220
+	prompt_wrap.offset_top = 24
+	prompt_wrap.offset_bottom = 64
+	prompt_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(prompt_wrap)
+
+	_interact_prompt = PanelContainer.new()
+	_interact_prompt.add_theme_stylebox_override("panel", _make_plaque_style(LAPIS_DEEP, GOLD_SOFT, 14, 14, 5, 2, true))
+	_interact_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interact_prompt.visible = false
+	prompt_wrap.add_child(_interact_prompt)
+
+	var phbox := HBoxContainer.new()
+	phbox.add_theme_constant_override("separation", 8)
+	phbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	phbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_interact_prompt.add_child(phbox)
+
+	var key_chip := Label.new()
+	key_chip.text = "E"
+	key_chip.add_theme_font_size_override("font_size", 11)
+	key_chip.add_theme_color_override("font_color", Color(0.10, 0.07, 0.03))
+	key_chip.add_theme_stylebox_override("normal", _make_chip_style(GOLD, GOLD_BRIGHT, 3))
+	phbox.add_child(key_chip)
+
+	_interact_label = Label.new()
+	_interact_label.text = "Speak"
+	_interact_label.add_theme_font_size_override("font_size", 12)
+	_interact_label.add_theme_color_override("font_color", IVORY)
+	phbox.add_child(_interact_label)
+
+	# === BABYLONIAN DIALOGUE TABLET (cleanly above bottom waypoint dock, ZERO overlap) ===
+	var dlg_anchor := Control.new()
+	dlg_anchor.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	dlg_anchor.offset_top = -258
+	dlg_anchor.offset_bottom = -96
+	dlg_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(dlg_anchor)
+
+	var dlg_center := CenterContainer.new()
+	dlg_center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dlg_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dlg_anchor.add_child(dlg_center)
+
+	_dialogue_panel = PanelContainer.new()
+	_dialogue_panel.custom_minimum_size = Vector2(620, 0)
+	_dialogue_panel.size_flags_vertical = Control.SIZE_SHRINK_END
+	_dialogue_panel.add_theme_stylebox_override("panel", _make_plaque_style(LAPIS_DEEP, Color(GOLD.r, GOLD.g, GOLD.b, 0.65), 7, 22, 14, 3, true))
+	_dialogue_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialogue_panel.visible = false
+	dlg_center.add_child(_dialogue_panel)
+
+	var dvbox := VBoxContainer.new()
+	dvbox.add_theme_constant_override("separation", 8)
+	dvbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialogue_panel.add_child(dvbox)
+
+	var dhdr := HBoxContainer.new()
+	dhdr.add_theme_constant_override("separation", 10)
+	dhdr.alignment = BoxContainer.ALIGNMENT_BEGIN
+	dhdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dvbox.add_child(dhdr)
+
+	var ddot := ColorRect.new()
+	ddot.custom_minimum_size = Vector2(8, 8)
+	ddot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ddot.color = GOLD
+	ddot.rotation = PI * 0.25
+	ddot.pivot_offset = Vector2(4.0, 4.0)
+	dhdr.add_child(ddot)
+
+	_dialogue_speaker = Label.new()
+	_dialogue_speaker.text = "MERCHANT"
+	_dialogue_speaker.add_theme_font_size_override("font_size", 14)
+	_dialogue_speaker.add_theme_color_override("font_color", GOLD_BRIGHT)
+	dhdr.add_child(_dialogue_speaker)
+
+	_dialogue_role = Label.new()
+	_dialogue_role.text = "·  BAZAAR"
+	_dialogue_role.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dialogue_role.add_theme_font_size_override("font_size", 11)
+	_dialogue_role.add_theme_color_override("font_color", GOLD)
+	dhdr.add_child(_dialogue_role)
+
+	_dialogue_counter = Label.new()
+	_dialogue_counter.text = "1 / 3"
+	_dialogue_counter.add_theme_font_size_override("font_size", 10)
+	_dialogue_counter.add_theme_color_override("font_color", IVORY_DIM)
+	dhdr.add_child(_dialogue_counter)
+
+	_dialogue_divider = ColorRect.new()
+	_dialogue_divider.custom_minimum_size = Vector2(0, 1)
+	_dialogue_divider.color = Color(GOLD.r, GOLD.g, GOLD.b, 0.35)
+	dvbox.add_child(_dialogue_divider)
+
+	_dialogue_text = Label.new()
+	_dialogue_text.text = ""
+	_dialogue_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dialogue_text.custom_minimum_size = Vector2(576, 38)
+	_dialogue_text.add_theme_font_size_override("font_size", 14)
+	_dialogue_text.add_theme_color_override("font_color", IVORY)
+	dvbox.add_child(_dialogue_text)
+
+	_dialogue_footer = Label.new()
+	_dialogue_footer.text = "[E] Continue  ·  [Esc] Close"
+	_dialogue_footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_dialogue_footer.add_theme_font_size_override("font_size", 10)
+	_dialogue_footer.add_theme_color_override("font_color", IVORY_DIM)
+	dvbox.add_child(_dialogue_footer)
+
 	# === BOTTOM WAYPOINT DOCK + LEGIBLE HINT PILL ===
 	var bottom := VBoxContainer.new()
 	bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -292,7 +415,7 @@ func _build_hud() -> void:
 	hint_center.add_child(hint_panel)
 
 	var hints := Label.new()
-	hints.text = "WASD Move  ·  Shift Sprint  ·  Space Jump  ·  V Camera  ·  N Character  ·  M Music  ·  F Fly  ·  G Stone"
+	hints.text = "WASD Move  ·  Shift Sprint  ·  Space Jump  ·  E Talk  ·  V Camera  ·  N Character  ·  M Music  ·  F Fly  ·  G Stone"
 	hints.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hints.add_theme_font_size_override("font_size", 10)
 	hints.add_theme_color_override("font_color", IVORY_DIM)
@@ -361,10 +484,11 @@ func _build_start_overlay() -> void:
 	var controls := [
 		["WASD / Arrows", "Move"], ["Mouse", "Look Around"],
 		["Shift", "Sprint"], ["Space", "Jump / Ascend"],
-		["F", "Toggle Fly Mode"], ["1–5", "Waypoints"],
-		["V", "1st / 3rd Person"], ["N", "Switch Character"],
-		["G / Right-Click", "Toss Stone Block"], ["R", "Reset Props"],
-		["M", "Music On / Off"], ["H", "Toggle HUD"],
+		["E", "Talk / Continue"], ["F", "Toggle Fly Mode"],
+		["1–5", "Waypoints"], ["V", "1st / 3rd Person"],
+		["N", "Switch Character"], ["G / Right-Click", "Toss Stone Block"],
+		["R", "Reset Props"], ["M", "Music On / Off"],
+		["H", "Toggle HUD"],
 	]
 	for pair in controls:
 		var lbl := Label.new()
@@ -463,6 +587,51 @@ func update_cycle(phase: String, progress: float, time_sec: float, duration_sec:
 func set_screen_flash(alpha: float) -> void:
 	if _flash_rect != null:
 		_flash_rect.color = Color(1.0, 0.96, 0.82, clampf(alpha, 0.0, 1.0))
+
+
+func show_interact_prompt(npc_name: String, role: String) -> void:
+	if _interact_prompt == null or _interact_label == null:
+		return
+	var target_str := role if (not role.is_empty() and npc_name != role) else npc_name
+	_interact_label.text = "Speak with %s" % target_str
+	_interact_prompt.visible = true
+
+
+func hide_interact_prompt() -> void:
+	if _interact_prompt != null:
+		_interact_prompt.visible = false
+
+
+func show_dialogue(speaker: String, role: String, text: String, line_idx: int, total_lines: int, phase: String = "BUILDING") -> void:
+	if _dialogue_panel == null:
+		return
+	_dialogue_speaker.text = speaker.to_upper()
+	_dialogue_role.text = ("·  %s" % role.to_upper()) if (not role.is_empty() and role.to_upper() != speaker.to_upper()) else ""
+	_dialogue_counter.text = "%d / %d" % [line_idx + 1, max(1, total_lines)]
+	_dialogue_text.text = text
+	var is_last := line_idx >= total_lines - 1
+	_dialogue_footer.text = "[E] Close  ·  [Esc] Close" if is_last else "[E] Continue  ·  [Esc] Close"
+
+	if phase == "SMITING":
+		var wrath := Color(1.0, 0.44, 0.24)
+		_dialogue_panel.add_theme_stylebox_override("panel", _make_plaque_style(Color(0.11, 0.055, 0.055, 0.92), wrath, 7, 22, 14, 3, true))
+		_dialogue_speaker.add_theme_color_override("font_color", Color(1.0, 0.62, 0.36))
+		_dialogue_divider.color = Color(1.0, 0.42, 0.22, 0.45)
+	elif phase == "COMPLETE":
+		_dialogue_panel.add_theme_stylebox_override("panel", _make_plaque_style(LAPIS_DEEP, GOLD_BRIGHT, 7, 22, 14, 3, true))
+		_dialogue_speaker.add_theme_color_override("font_color", GOLD_BRIGHT)
+		_dialogue_divider.color = Color(GOLD_BRIGHT.r, GOLD_BRIGHT.g, GOLD_BRIGHT.b, 0.50)
+	else:
+		_dialogue_panel.add_theme_stylebox_override("panel", _make_plaque_style(LAPIS_DEEP, Color(GOLD.r, GOLD.g, GOLD.b, 0.65), 7, 22, 14, 3, true))
+		_dialogue_speaker.add_theme_color_override("font_color", GOLD_BRIGHT)
+		_dialogue_divider.color = Color(GOLD.r, GOLD.g, GOLD.b, 0.35)
+
+	_dialogue_panel.visible = true
+
+
+func hide_dialogue() -> void:
+	if _dialogue_panel != null:
+		_dialogue_panel.visible = false
 
 
 func update_character(archetype_label: String, is_third_person: bool) -> void:

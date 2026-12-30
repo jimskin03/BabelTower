@@ -418,17 +418,23 @@ func _build_stairway_to_heaven() -> void:
 
 	# 1. Bottom landing bridge connecting WP5 summit deck (z=11.4) to stair start (z=16.5)
 	add_slab.call(Vector3(stair_w + 0.6, 0.4, 6.2), Vector3(0.0, y_start - 0.15, 13.8), Vector3.ZERO, step_mat, true)
-	# Ornate golden entry pillars flanking the bottom step so players immediately spot it!
+	# Ornate golden entry pillars flanking the bottom step so players immediately spot it! (SOLID)
 	for sx in [-2.35, 2.35]:
 		# Stepped plinth
-		add_slab.call(Vector3(1.15, 0.55, 1.15), Vector3(sx, y_start + 0.25, 12.6), Vector3.ZERO, step_mat, false)
-		add_slab.call(Vector3(0.88, 0.45, 0.88), Vector3(sx, y_start + 0.72, 12.6), Vector3.ZERO, rail_mat, false)
+		add_slab.call(Vector3(1.15, 0.55, 1.15), Vector3(sx, y_start + 0.25, 12.6), Vector3.ZERO, step_mat, true)
+		add_slab.call(Vector3(0.88, 0.45, 0.88), Vector3(sx, y_start + 0.72, 12.6), Vector3.ZERO, rail_mat, true)
 		# Fluted-proportion golden shaft
-		add_slab.call(Vector3(0.58, 4.4, 0.58), Vector3(sx, y_start + 3.1, 12.6), Vector3.ZERO, rail_mat, false)
+		add_slab.call(Vector3(0.58, 4.4, 0.58), Vector3(sx, y_start + 3.1, 12.6), Vector3.ZERO, rail_mat, true)
 		# Stepped capital crown + glowing lantern orb
-		add_slab.call(Vector3(0.95, 0.32, 0.95), Vector3(sx, y_start + 5.42, 12.6), Vector3.ZERO, rail_mat, false)
+		add_slab.call(Vector3(0.95, 0.32, 0.95), Vector3(sx, y_start + 5.42, 12.6), Vector3.ZERO, rail_mat, true)
 		var orb := _add_sphere(_stair_group, 0.44, Vector3(sx, y_start + 6.0, 12.6), _mat_gate, 10, 8)
 		orb.scale = Vector3.ONE
+		var ocs := CollisionShape3D.new()
+		var osh := SphereShape3D.new()
+		osh.radius = 0.44
+		ocs.shape = osh
+		ocs.position = Vector3(sx, y_start + 6.0, 12.6)
+		_stair_body.add_child(ocs)
 		# Halo ring framing each entry lantern
 		var halo := MeshInstance3D.new()
 		var hm := TorusMesh.new()
@@ -441,8 +447,8 @@ func _build_stairway_to_heaven() -> void:
 		halo.position = Vector3(sx, y_start + 6.0, 12.6)
 		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_stair_group.add_child(halo)
-	# Entry arch beam welcoming climbers (high overhead so zero head clipping)
-	add_slab.call(Vector3(5.6, 0.42, 0.62), Vector3(0.0, y_start + 5.45, 12.6), Vector3.ZERO, rail_mat, false)
+	# Entry arch beam welcoming climbers (solid, high overhead so zero head clipping)
+	add_slab.call(Vector3(5.6, 0.42, 0.62), Vector3(0.0, y_start + 5.45, 12.6), Vector3.ZERO, rail_mat, true)
 
 	# 2. Sweeping 270-degree Golden Spiral Stairway (outside twin peaks -> zero clipping!)
 	# Visual horizontal pearl-gold treads + smooth continuous sloped collision chord for effortless walking!
@@ -475,13 +481,13 @@ func _build_stairway_to_heaven() -> void:
 		cs.position = (p0 + p1) * 0.5 - Vector3(0.0, 0.08, 0.0)
 		cs.rotation = Vector3(seg_pitch, seg_yaw, 0.0)
 		_stair_body.add_child(cs)
-		# Ornate golden balustrade posts & handrails every 4th step
+		# Ornate golden balustrade posts & handrails every 4th step (SOLID, safely outside walking lane)
 		if i % 4 == 0:
 			for side: float in [-1.0, 1.0]:
 				var rr: float = stair_r + side * (stair_w * 0.46)
 				var rx: float = sin(ang) * rr
 				var rz: float = cos(ang) * rr
-				add_slab.call(Vector3(0.18, 1.35, 0.18), Vector3(rx, y + 0.8, rz), Vector3.ZERO, rail_mat, false)
+				add_slab.call(Vector3(0.18, 1.35, 0.18), Vector3(rx, y + 0.8, rz), Vector3.ZERO, rail_mat, true)
 				if i % 8 == 0:
 					_add_sphere(_stair_group, 0.24, Vector3(rx, y + 1.6, rz), _mat_gate, 8, 6)
 
@@ -507,29 +513,38 @@ func _build_stairway_to_heaven() -> void:
 			"speed": sm_rng.randf_range(0.055, 0.095),
 		})
 
-	# 3. Top Sky-Bridge running straight inward from (-16.5, 118, 0) to Portal Gate at (0, 118, 0)
-	add_slab.call(Vector3(18.5, 0.45, stair_w + 0.8), Vector3(-8.2, y_top - 0.15, 0.0), Vector3.ZERO, step_mat, true)
+	# 3. Top Sky-Bridge running straight inward from stair exit (-14.8, 118, 0) to Portal Gate at (0, 118, 0)
+	# Top surface (y_top + 0.025) sits flush beneath the final stair chord top (y_top + 0.10) for zero snag!
+	add_slab.call(Vector3(14.8, 0.45, 3.8), Vector3(-7.4, y_top - 0.20, 0.0), Vector3.ZERO, step_mat, true)
+	# Small flush corner landing pad at the very top of step 68 (z >= -0.2) connecting straight into the sky-bridge
+	add_slab.call(Vector3(4.2, 0.45, 2.2), Vector3(-16.5, y_top - 0.20, 0.8), Vector3.ZERO, step_mat, true)
 	# Wide glowing sanctuary platform right at the Threshold Gate
-	var plat := _add_cyl(_stair_group, 5.2, 5.6, 0.55, Vector3(0.0, y_top - 0.2, 0.0), step_mat, 24)
+	var plat := _add_cyl(_stair_group, 5.2, 5.6, 0.55, Vector3(0.0, y_top - 0.25, 0.0), step_mat, 24)
 	plat.name = "HeavenPortalPlatform"
 	var pcs := CollisionShape3D.new()
 	var pcy := CylinderShape3D.new()
 	pcy.radius = 5.4
 	pcy.height = 0.55
 	pcs.shape = pcy
-	pcs.position = Vector3(0.0, y_top - 0.2, 0.0)
+	pcs.position = Vector3(0.0, y_top - 0.25, 0.0)
 	_stair_body.add_child(pcs)
 
-	# 4. Luminous Threshold Gate of Heaven Archway (entering here triggers Divine Wrath!)
+	# 4. Luminous Threshold Gate of Heaven Archway (SOLID pillars/lintel/crown; veil stays pass-through!)
 	var gate_pillar_h := 7.2
 	for gz in [-3.2, 3.2]:
-		add_slab.call(Vector3(1.65, 0.65, 1.65), Vector3(0.0, y_top + 0.3, gz), Vector3.ZERO, step_mat, false)
-		add_slab.call(Vector3(1.1, gate_pillar_h, 1.1), Vector3(0.0, y_top + gate_pillar_h * 0.5, gz), Vector3.ZERO, rail_mat, false)
-		add_slab.call(Vector3(1.55, 0.45, 1.55), Vector3(0.0, y_top + gate_pillar_h - 0.1, gz), Vector3.ZERO, rail_mat, false)
+		add_slab.call(Vector3(1.65, 0.65, 1.65), Vector3(0.0, y_top + 0.3, gz), Vector3.ZERO, step_mat, true)
+		add_slab.call(Vector3(1.1, gate_pillar_h, 1.1), Vector3(0.0, y_top + gate_pillar_h * 0.5, gz), Vector3.ZERO, rail_mat, true)
+		add_slab.call(Vector3(1.55, 0.45, 1.55), Vector3(0.0, y_top + gate_pillar_h - 0.1, gz), Vector3.ZERO, rail_mat, true)
 		_add_sphere(_stair_group, 0.72, Vector3(0.0, y_top + gate_pillar_h + 0.72, gz), _mat_gate, 12, 8)
-	# Glowing golden lintel + stepped crown
-	add_slab.call(Vector3(1.4, 1.05, 7.8), Vector3(0.0, y_top + gate_pillar_h + 0.3, 0.0), Vector3.ZERO, rail_mat, false)
-	add_slab.call(Vector3(1.1, 0.55, 6.0), Vector3(0.0, y_top + gate_pillar_h + 1.05, 0.0), Vector3.ZERO, step_mat, false)
+		var gocs := CollisionShape3D.new()
+		var gosh := SphereShape3D.new()
+		gosh.radius = 0.72
+		gocs.shape = gosh
+		gocs.position = Vector3(0.0, y_top + gate_pillar_h + 0.72, gz)
+		_stair_body.add_child(gocs)
+	# Glowing golden lintel + stepped crown (SOLID)
+	add_slab.call(Vector3(1.4, 1.05, 7.8), Vector3(0.0, y_top + gate_pillar_h + 0.3, 0.0), Vector3.ZERO, rail_mat, true)
+	add_slab.call(Vector3(1.1, 0.55, 6.0), Vector3(0.0, y_top + gate_pillar_h + 1.05, 0.0), Vector3.ZERO, step_mat, true)
 	# Translucent luminous golden portal veil inside the archway
 	_portal_veil = MeshInstance3D.new()
 	var vbx := BoxMesh.new()

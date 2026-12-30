@@ -3,34 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>BabelTower — The Tower of Babel</title>
+    <title>BabelTower — The Tower of Babel (Godot 4.8)</title>
     <meta
       name="description"
-      content="A walkable Three.js Tower of Babel. Brick kilns, a vaulted atrium, and a spiral ramp into the clouds."
+      content="A walkable Tower of Babel built in Godot 4.8 with full 3D collision physics, a 5-minute construction cycle, the floating Kingdom of Heaven, Forward+ Vulkan on desktop, and WebGL2 in the browser."
     />
-    <meta property="og:title" content="BabelTower — The Tower of Babel" />
+    <meta property="og:title" content="BabelTower — The Tower of Babel (Godot 4.8)" />
     <meta
       property="og:description"
-      content="Walk the construction yards, enter the atrium, and climb the spiral ramp. Screenshot, flyover, and the live build."
+      content="Explore the Babylonian kilns, grand atrium, spiral ramp, and Golden Stairway to the Kingdom of Heaven in Godot 4.8."
     />
     <meta property="og:type" content="website" />
     <meta property="og:image" content="https://jimskin03.github.io/BabelTower/media/hero.jpg" />
     <meta property="og:url" content="https://jimskin03.github.io/BabelTower/" />
-    <link rel="stylesheet" href="/src/landing.css" />
+    <link rel="stylesheet" href="./landing.css" />
   </head>
   <body>
     <header class="wrap hero-copy">
-      <p class="eyebrow">Mesopotamia · circa 2100 BCE</p>
+      <p class="eyebrow">Mesopotamia · circa 2100 BCE · Godot 4.8</p>
       <h1>BabelTower</h1>
       <p class="lede">
         A walkable monument still under construction. Smoke hangs over the brick kilns,
-        crews haul loads up the spiral ramp, and the summit sits in the storm.
+        crews raise the tower on a perpetual 5-minute cycle, and the Golden Stairway
+        climbs toward the floating Kingdom of Heaven.
       </p>
       <div class="actions">
-        <a class="btn" href="./godot/index.html">Play Godot Physics Build</a>
-        <a class="btn ghost" href="./play.html">Enter Three.js Build</a>
-        <a class="btn ghost" href="https://github.com/jimskin03/BabelTower">Source</a>
+        <a class="btn" href="./godot/index.html">Play in Browser (WebGL2)</a>
+        <a class="btn ghost" href="https://github.com/jimskin03/BabelTower">Native Source (Vulkan)</a>
       </div>
+      <p class="render-note">
+        Forward+ (Vulkan) on native desktop · WebGL2 fallback in browser
+      </p>
     </header>
 
     <figure class="wrap hero-shot">
@@ -64,25 +67,41 @@
     </section>
 
     <section class="wrap">
+      <p class="section-kicker">The Summit</p>
+      <h2>Kingdom of Heaven</h2>
+      <p class="section-copy">
+        Floating above the storm clouds sits a celestial alabaster-and-gold citadel with
+        flying buttresses, ribbed domes, and luminous cathedral windows. When the 5-minute
+        construction cycle finishes, climb the Golden Stairway to the Gate of Heaven — and
+        face divine wrath if you dare cross the threshold.
+      </p>
+      <figure class="panel">
+        <img
+          src="./media/kingdom_of_heaven_render.png"
+          alt="Three-view studio render of the floating Kingdom of Heaven celestial citadel showing its grand gatehouses, ribbed golden domes, underside filigree crown, and flying buttresses"
+        />
+        <figcaption>Celestial citadel studio render (Front · Low-Angle Underside · Aerial) — generated on Google Colab</figcaption>
+      </figure>
+    </section>
+
+    <section class="wrap">
       <p class="section-kicker">Characters</p>
       <h2>The crews of Babylon</h2>
       <p class="section-copy">
         Six Mesopotamian archetypes recreated, UV-unwrapped, baked with 512px PBR textures,
-        auto-rigged with 14-bone skeletons and looping Idle/Walk animations, and studio-rendered
-        on Google Colab.
+        auto-rigged with 20-bone geodesic-skinned skeletons and looping Idle, Walk, and Run
+        animations, and studio-rendered on Google Colab.
       </p>
       <figure class="panel">
         <img
           src="./media/characters_sheet.png"
-          style="width:100%;height:auto;display:block;aspect-ratio:auto;"
           alt="Turnaround sheet of the six recreated and rigged Tower of Babel characters rendered on Google Colab"
         />
-        <figcaption>Colab 20-bone geodesic PBR turnaround — playable in Godot via V (3rd-person) &amp; N (switch)</figcaption>
+        <figcaption>Colab 20-bone geodesic PBR turnaround — playable via V (3rd-person) &amp; N (switch)</figcaption>
       </figure>
-      <figure class="panel" style="margin-top:20px;">
+      <figure class="panel">
         <img
           src="./media/characters_gait_sheet.png"
-          style="width:100%;height:auto;display:block;aspect-ratio:auto;"
           alt="Four-frame walk gait cycle rendered on Google Colab showing leg, knee, foot, torso, arm, and hand motion"
         />
         <figcaption>20-bone articulated walk cycle (0% Heel Strike · 25% Passing · 50% Mid-Stride · 75% Push-Off)</figcaption>
@@ -90,33 +109,49 @@
     </section>
 
     <section class="wrap" id="build">
-      <p class="section-kicker">Live</p>
-      <h2>Build in action</h2>
+      <p class="section-kicker">Engine &amp; Controls</p>
+      <h2>Built in Godot 4.8</h2>
       <p class="section-copy">
-        The same monument running in two engines: the browser Three.js build below, and the
-        Godot 4.8 Engine build with full 3D collision physics, rigid-body stone blocks, crates,
-        logs, and NPC capsules.
+        Full 3D collision physics with a CharacterBody3D explorer, HeightMapShape3D terrain,
+        trimesh spiral ramp and parapet colliders, dynamic RigidBody3D stone blocks, crates,
+        amphorae, and cedar logs, plus an interactive 5-minute construction cycle.
       </p>
-      <div class="stage">
-        <iframe
-          src="./play.html?demo=1"
-          title="Live Tower of Babel build in action"
-        ></iframe>
+      <div class="renderer-grid">
+        <div class="renderer-card">
+          <strong>Native Desktop · Forward+ (Vulkan)</strong>
+          <p>
+            Volumetric atmospheric fog, SSAO contact occlusion, SSIL sandstone bounce fill,
+            real-time SDFGI global illumination, river SSR reflections, restrained HDR bloom,
+            and 4096 4-split directional shadows.
+          </p>
+        </div>
+        <div class="renderer-card">
+          <strong>Browser Export · WebGL2</strong>
+          <p>
+            Runs directly in the browser via Godot's gl_compatibility renderer with tuned
+            golden-hour lighting, full 3D physics, spatial audio, and all six rigged
+            Babylonian character archetypes.
+          </p>
+        </div>
       </div>
       <div class="facts">
-        <div><strong>WASD</strong><span>Walk the yards and the ramp</span></div>
-        <div><strong>Mouse</strong><span>Look around once you enter</span></div>
-        <div><strong>F</strong><span>Fly when the stairs run out</span></div>
+        <div><strong>WASD / Arrows</strong><span>Walk the yards, atrium, and ramp</span></div>
+        <div><strong>Mouse / Shift</strong><span>Look around · hold Shift to sprint</span></div>
+        <div><strong>Space / F</strong><span>Jump, or toggle fly mode</span></div>
         <div><strong>1–5</strong><span>Jump to five set viewpoints</span></div>
+        <div><strong>V / N</strong><span>1st/3rd-person view · switch character</span></div>
+        <div><strong>G / Right-Click</strong><span>Toss a dynamic sandstone block</span></div>
+        <div><strong>R / ]</strong><span>Reset physics props · skip build cycle</span></div>
+        <div><strong>M / H</strong><span>Toggle music · hide the HUD</span></div>
       </div>
       <div class="actions start">
-        <a class="btn" href="./godot/index.html">Play Godot Physics Build</a>
-        <a class="btn ghost" href="./play.html">Walk Three.js Build</a>
+        <a class="btn" href="./godot/index.html">Play in Browser (WebGL2)</a>
+        <a class="btn ghost" href="https://github.com/jimskin03/BabelTower">Run Native (Vulkan)</a>
       </div>
     </section>
 
     <footer class="wrap">
-      <span>Godot 4.8 Physics · Three.js · Babylon under construction</span>
+      <span>Godot 4.8 · Forward+ Vulkan · WebGL2 · Babylon under construction</span>
       <a href="https://github.com/jimskin03/BabelTower">jimskin03/BabelTower</a>
     </footer>
   </body>

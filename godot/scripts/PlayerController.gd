@@ -14,6 +14,8 @@ signal landed(impact_speed: float)
 signal ui_clicked()
 signal music_toggle_requested()
 signal skip_cycle_requested()
+signal interact_requested()
+signal cancel_requested()
 
 const EYE_HEIGHT := 1.75
 const WALK_SPEED := 6.2
@@ -71,6 +73,7 @@ var pitch: float = 0.0
 var bob_timer: float = 0.0
 var hud_visible: bool = true
 var input_enabled: bool = false
+var dialogue_open: bool = false
 var last_collider_name: String = ""
 var _collider_clear_timer: float = 0.0
 var _emit_timer: float = 0.0
@@ -329,12 +332,21 @@ func _apply_look(bob_y: float) -> void:
 		tp_camera.v_offset = 0.0
 
 
+func get_look_forward_xz() -> Vector3:
+	return Vector3(-sin(yaw), 0.0, -cos(yaw)).normalized()
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var ke := event as InputEventKey
 		match ke.keycode:
 			KEY_ESCAPE:
-				unlock_cursor()
+				if dialogue_open:
+					cancel_requested.emit()
+				else:
+					unlock_cursor()
+			KEY_E:
+				interact_requested.emit()
 			KEY_F:
 				set_fly_mode(not fly_mode)
 				ui_clicked.emit()
