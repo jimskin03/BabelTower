@@ -48,12 +48,56 @@ func _run_tests() -> void:
 	var npcs = main.get_node("NPCs")
 	var props = main.get_node("PhysicsProps")
 	var audio = main.get_node("AudioManager")
+	var tower = main.get_node("Tower")
+	var heaven = main.get_node("KingdomOfHeaven")
+	var cycle = main.get_node("TowerCycleManager")
 
-	_check(audio != null and audio.all_loaded(), "AudioManager loaded music, ambient wind, and all 8 SFX")
+	_check(audio != null and audio.all_loaded(), "AudioManager loaded music, ambient wind, and all 10 SFX (incl. thunder & heaven chime)")
 	audio.toggle_music()
 	var after_off: bool = audio.music_enabled
 	audio.toggle_music()
 	_check((not after_off) and audio.music_enabled, "Music ON/OFF toggle works cleanly")
+
+	# Test 5-minute perpetual construction cycle & Kingdom of Heaven
+	_check(cycle != null and absf(cycle.CYCLE_DURATION - 300.0) < 0.01, "Construction cycle duration is 5 minutes (300s)")
+	_check(cycle.phase == "BUILDING" and not heaven.visible, "Cycle starts in BUILDING phase with Kingdom of Heaven hidden")
+	_check(npcs.active_builder_count == 18, "Active animated construction crew spawned (got %d)" % npcs.active_builder_count)
+	var h_start: float = tower.current_build_height
+	cycle.set_progress(0.5, true)
+	var h_mid: float = tower.current_build_height
+	_check(h_mid > h_start + 20.0, "Tower grows taller as construction advances (start=%.1fm -> mid=%.1fm)" % [h_start, h_mid])
+	cycle.set_progress(1.0, true)
+	await _wait_ticks(4)
+	_check(cycle.phase == "COMPLETE" and heaven.is_revealed(), "At 05:00 (100%%), tower completes and Kingdom of Heaven appears")
+	_check(heaven.get_node("HeavenUnreachableBarrier").collision_layer == 1, "Unreachable celestial barrier blocks entry to Kingdom of Heaven")
+	# Clicking skip while already COMPLETE must NOT trigger divine wrath!
+	cycle.skip_ahead(0.25)
+	_check(cycle.phase == "COMPLETE", "Skip button while COMPLETE does NOT invoke divine wrath")
+	# NPCs reaching top of ramp/summit must NOT trigger divine wrath!
+	player.global_position = Vector3(26.0, 14.0, 152.0)
+	npcs.update(50.0, player.global_position)
+	cycle.call("_update_cycle", 0.016)
+	_check(cycle.phase == "COMPLETE", "NPCs at summit do NOT invoke divine wrath")
+	# Standing on Cloud Summit (top of tower) must NOT trigger divine wrath!
+	player.global_position = Vector3(0.0, 92.25, 11.4)
+	cycle.call("_update_cycle", 0.016)
+	_check(cycle.phase == "COMPLETE", "Standing on Cloud Summit does NOT invoke divine wrath")
+	# Stairway to Heaven must be visible and have active physics collision in COMPLETE
+	var stair_body := heaven.get_node_or_null("StairwayToHeavenBody") as StaticBody3D
+	_check(stair_body != null and stair_body.collision_layer == 1, "Walkable Golden Stairway to Heaven is active in COMPLETE phase")
+	# Entering through the Threshold Gate at the top of the stairway triggers God's wrath!
+	player.global_position = Vector3(0.0, 118.0, 0.0)
+	cycle.call("_update_cycle", 0.016)
+	_check(cycle.phase == "SMITING", "Entering Threshold Gate via Stairway to Heaven triggers God's wrath (SMITING)")
+	cycle.call("_update_cycle", 2.0)
+	_check(heaven.get_node("DivineLightning").visible, "Divine lightning bolt strikes tower during SMITING")
+	cycle.call("_update_cycle", 5.0)
+	_check(cycle.phase == "BUILDING" and cycle.get_progress() < 0.05 and not heaven.is_revealed(), "After strike, tower resets to BUILDING phase for perpetual loop")
+	# Build tower fully for remaining physics geometry tests (pause cycle auto-smite on WP5 via BUILDING at 0.999)
+	cycle.set_progress(0.999, true)
+	tower.set_build_progress(1.0, 0.0)
+	cycle.set_process(false)
+	await _wait_ticks(3)
 
 	_check(npcs.loaded_archetypes == 6, "All 6 NPC GLB archetypes loaded (got %d)" % npcs.loaded_archetypes)
 	_check(npcs.pbr_textured_archetypes == 6, "All 6 NPC archetypes have embedded PBR albedo textures (got %d)" % npcs.pbr_textured_archetypes)

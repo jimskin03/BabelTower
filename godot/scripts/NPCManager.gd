@@ -23,6 +23,12 @@ var total_count: int = 0
 
 var _entries: Array = []
 var _capsule_shape: CapsuleShape3D
+var _builders: Array = []
+var _builders_root: Node3D
+var active_builder_count: int = 0
+var _max_ramp_t: float = 1.0
+var _construction_y: float = 16.0
+var _construction_active: bool = true
 
 
 func _pick_weighted(rng: RandomNumberGenerator, table: Array) -> String:
@@ -50,6 +56,16 @@ func _find_animation_player(node: Node) -> AnimationPlayer:
 		return node as AnimationPlayer
 	for child in node.get_children():
 		var found := _find_animation_player(child)
+		if found != null:
+			return found
+	return null
+
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for child in node.get_children():
+		var found := _find_skeleton(child)
 		if found != null:
 			return found
 	return null
@@ -335,7 +351,169 @@ func build() -> void:
 			"pool": pool,
 		})
 
+	_build_construction_crew()
 	update(0.0, Vector3(26.0, 14.0, 152.0))
+
+
+func set_construction_state(build_y: float, built_ramp_t: float, active: bool) -> void:
+	_construction_y = build_y
+	_max_ramp_t = clampf(built_ramp_t, 0.145, 1.0)
+	_construction_active = active
+
+
+func _build_construction_crew() -> void:
+	_builders_root = Node3D.new()
+	_builders_root.name = "ConstructionCrew"
+	add_child(_builders_root)
+
+	var block_mat := StandardMaterial3D.new()
+	block_mat.albedo_color = Color(0.76, 0.62, 0.44)
+	block_mat.roughness = 0.92
+	var block_mesh := BoxMesh.new()
+	block_mesh.size = Vector3(0.46, 0.28, 0.34)
+	block_mesh.material = block_mat
+
+	var mallet_mat := StandardMaterial3D.new()
+	mallet_mat.albedo_color = Color(0.40, 0.26, 0.14)
+	mallet_mat.roughness = 0.88
+	var mallet_mesh := BoxMesh.new()
+	mallet_mesh.size = Vector3(0.14, 0.48, 0.14)
+	mallet_mesh.material = mallet_mat
+
+	var arch_cache := {}
+	for arch in ARCHETYPES:
+		if arch.id in ["brick_mason", "foreman", "water_carrier"]:
+			arch_cache[arch.id] = {
+				"packed": load("res://assets/models/npcs/%s.glb" % arch.id) as PackedScene,
+				"arch": arch,
+			}
+
+	const CREW_SIZE := 18
+	for i in range(CREW_SIZE):
+		var role := "hammer"
+		var aid := "brick_mason"
+		if i % 3 == 1:
+			role = "lift"
+			aid = "water_carrier" if i % 2 == 0 else "brick_mason"
+		elif i % 3 == 2:
+			role = "direct"
+			aid = "foreman"
+		var info: Dictionary = arch_cache.get(aid, {})
+		var packed: PackedScene = info.get("packed")
+		if packed == null:
+			continue
+
+		var inst := packed.instantiate() as Node3D
+		inst.name = "Builder_%d_%s" % [i, role]
+		var mi := _find_mesh_instance(inst)
+		if mi != null and mi.mesh != null and mi.mesh.get_surface_count() > 0:
+			mi.set_surface_override_material(0, _polish_npc_material(mi.get_active_material(0), info.arch))
+			mi.extra_cull_margin = 2.0
+		_builders_root.add_child(inst)
+
+		var sk := _find_skeleton(inst)
+		var ap := _find_animation_player(inst)
+		if ap != null and ap.has_animation("Idle"):
+			ap.play("Idle")
+			ap.stop() # Procedural bone poses drive construction actions cleanly
+
+		var prop := MeshInstance3D.new()
+		prop.mesh = block_mesh if role == "lift" else mallet_mesh
+		prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		prop.visible = (role == "lift" or role == "hammer")
+		inst.add_child(prop)
+
+		var bone_map := {}
+		if sk != null:
+			for bname in ["Spine", "Chest", "Head", "UpperArm_L", "UpperArm_R", "Forearm_L", "Forearm_R"]:
+				bone_map[bname] = sk.find_bone(bname)
+
+		_builders.append({
+			"node": inst,
+			"sk": sk,
+			"bones": bone_map,
+			"prop": prop,
+			"role": role,
+			"angle": float(i) / float(CREW_SIZE) * TAU,
+			"phase": float(i) * 1.19,
+			"speed": 2.4 + fmod(float(i) * 0.37, 1.4),
+		})
+	active_builder_count = _builders.size()
+
+
+func _update_builders(elapsed: float) -> void:
+	if _builders_root == null:
+		return
+	_builders_root.visible = _construction_active
+	if not _construction_active:
+		return
+
+	var r_rim := lerpf(40.2, 15.6, clampf((_construction_y - 16.0) / 76.0, 0.0, 1.0)) + 1.05
+	for b in _builders:
+		var node: Node3D = b.node
+		var a: float = float(b.angle) + sin(elapsed * 0.08 + float(b.phase)) * 0.04
+		var px := sin(a) * r_rim
+		var pz := cos(a) * r_rim
+		node.position = Vector3(px, _construction_y + 0.16, pz)
+		# Face inward toward the rising tower wall (model faces local +Z)
+		node.rotation = Vector3(0.0, atan2(-px, -pz), 0.0)
+
+		var sk: Skeleton3D = b.sk
+		var bones: Dictionary = b.bones
+		var role: String = b.role
+		var t: float = elapsed * float(b.speed) + float(b.phase)
+		var prop: MeshInstance3D = b.prop
+
+		if sk != null:
+			var spine_i: int = int(bones.get("Spine", -1))
+			var ua_l: int = int(bones.get("UpperArm_L", -1))
+			var ua_r: int = int(bones.get("UpperArm_R", -1))
+			var fa_l: int = int(bones.get("Forearm_L", -1))
+			var fa_r: int = int(bones.get("Forearm_R", -1))
+			var head_i: int = int(bones.get("Head", -1))
+
+			if role == "hammer":
+				# Energetic hammering motion toward wall
+				var swing := sin(t * 2.2)
+				var lift := clampf(swing, -1.0, 1.0)
+				if spine_i >= 0:
+					sk.set_bone_pose_rotation(spine_i, Quaternion.from_euler(Vector3(0.14 + lift * 0.10, 0.0, 0.0)))
+				if ua_r >= 0:
+					sk.set_bone_pose_rotation(ua_r, Quaternion.from_euler(Vector3(-1.15 - lift * 0.65, 0.0, -0.18)))
+				if fa_r >= 0:
+					sk.set_bone_pose_rotation(fa_r, Quaternion.from_euler(Vector3(-0.75 + lift * 0.45, 0.0, 0.0)))
+				if ua_l >= 0:
+					sk.set_bone_pose_rotation(ua_l, Quaternion.from_euler(Vector3(-0.55, 0.0, 0.22)))
+				if head_i >= 0:
+					sk.set_bone_pose_rotation(head_i, Quaternion.from_euler(Vector3(-0.12 + lift * 0.06, 0.0, 0.0)))
+				prop.position = Vector3(-0.28, 1.08 + lift * 0.34, 0.50)
+				prop.rotation = Vector3(0.45 + lift * 0.9, 0.0, 0.0)
+			elif role == "lift":
+				# Lifting sandstone block upward onto the active course
+				var cyc := (sin(t * 1.1) + 1.0) * 0.5
+				if spine_i >= 0:
+					sk.set_bone_pose_rotation(spine_i, Quaternion.from_euler(Vector3(0.22 * (1.0 - cyc), 0.0, 0.0)))
+				if ua_l >= 0:
+					sk.set_bone_pose_rotation(ua_l, Quaternion.from_euler(Vector3(-0.75 - cyc * 0.85, 0.0, 0.18)))
+				if ua_r >= 0:
+					sk.set_bone_pose_rotation(ua_r, Quaternion.from_euler(Vector3(-0.75 - cyc * 0.85, 0.0, -0.18)))
+				if fa_l >= 0:
+					sk.set_bone_pose_rotation(fa_l, Quaternion.from_euler(Vector3(-0.55, 0.0, 0.0)))
+				if fa_r >= 0:
+					sk.set_bone_pose_rotation(fa_r, Quaternion.from_euler(Vector3(-0.55, 0.0, 0.0)))
+				prop.position = Vector3(0.0, 0.92 + cyc * 0.65, 0.52)
+				prop.rotation = Vector3.ZERO
+			else:
+				# Foreman directing cranes & signaling upward
+				var wave := sin(t * 1.45)
+				if ua_r >= 0:
+					sk.set_bone_pose_rotation(ua_r, Quaternion.from_euler(Vector3(-1.35 + wave * 0.45, 0.0, -0.25)))
+				if fa_r >= 0:
+					sk.set_bone_pose_rotation(fa_r, Quaternion.from_euler(Vector3(-0.35 + wave * 0.30, 0.0, 0.0)))
+				if ua_l >= 0:
+					sk.set_bone_pose_rotation(ua_l, Quaternion.from_euler(Vector3(-0.35 - wave * 0.25, 0.0, 0.2)))
+				if head_i >= 0:
+					sk.set_bone_pose_rotation(head_i, Quaternion.from_euler(Vector3(-0.22, wave * 0.35, 0.0)))
 
 
 func _sample_npc(d: Dictionary, elapsed: float) -> Dictionary:
@@ -346,8 +524,11 @@ func _sample_npc(d: Dictionary, elapsed: float) -> Dictionary:
 
 	if d.mode == "ramp":
 		is_walking = true
-		var t := fposmod(float(d.t) + elapsed * float(d.speed), 1.0)
-		var dt_step := 0.0025 if float(d.speed) >= 0.0 else -0.0025
+		var span := maxf(0.08, _max_ramp_t - 0.01)
+		var raw := fposmod(float(d.t) + elapsed * float(d.speed), span * 2.0)
+		var t := raw if raw <= span else (span * 2.0 - raw)
+		var dir_sgn := 1.0 if raw <= span else -1.0
+		var dt_step := 0.0025 * dir_sgn
 		var t_ahead := clampf(t + dt_step, 0.0, 1.0)
 		var rp := BabelMath.get_ramp_point(t)
 		var rp_n := BabelMath.get_ramp_point(t_ahead)
@@ -514,3 +695,4 @@ func update(elapsed: float, viewer_pos: Vector3 = Vector3.ZERO) -> void:
 				mm.set_instance_transform(i, Transform3D(basis, (s.pos as Vector3) + basis * offset))
 
 	active_near_rigs = bound_total
+	_update_builders(elapsed)

@@ -8,7 +8,11 @@ var props_builder: PhysicsPropsBuilder
 var player: PlayerController
 var hud: BabelHUD
 var audio_manager: AudioManager
+var heaven: KingdomOfHeaven
+var cycle_manager: TowerCycleManager
 
+var _world_env: WorldEnvironment
+var _sun_light: DirectionalLight3D
 var _atrium_lights: Array = []
 var _elapsed: float = 0.0
 
@@ -53,6 +57,21 @@ func _ready() -> void:
 
 	audio_manager = AudioManager.new()
 	add_child(audio_manager)
+
+	heaven = KingdomOfHeaven.new()
+	add_child(heaven)
+	heaven.build(mats.get("cloud_tex"))
+
+	cycle_manager = TowerCycleManager.new()
+	cycle_manager.name = "TowerCycleManager"
+	add_child(cycle_manager)
+	cycle_manager.configure(tower_builder, heaven, player, _sun_light, _world_env, props_builder)
+	cycle_manager.state_changed.connect(hud.update_cycle)
+	cycle_manager.heaven_revealed.connect(audio_manager.play_heaven_chime)
+	cycle_manager.divine_strike_impact.connect(audio_manager.play_thunder)
+	cycle_manager.screen_flash_requested.connect(hud.set_screen_flash)
+	hud.skip_cycle_clicked.connect(func(): cycle_manager.skip_ahead(0.25))
+	player.skip_cycle_requested.connect(func(): cycle_manager.skip_ahead(0.25))
 
 	player.zone_changed.connect(hud.update_status)
 	player.character_changed.connect(hud.update_character)
@@ -126,6 +145,7 @@ func _setup_environment() -> void:
 	env.glow_enabled = false
 
 	we.environment = env
+	_world_env = we
 	add_child(we)
 
 
@@ -144,6 +164,7 @@ func _setup_lighting() -> void:
 	sun.shadow_normal_bias = 2.0
 	sun.shadow_blur = 1.0
 	sun.look_at_from_position(Vector3(165.0, 118.0, 92.0), Vector3.ZERO, Vector3.UP)
+	_sun_light = sun
 	add_child(sun)
 
 	var rim := DirectionalLight3D.new()
@@ -178,6 +199,14 @@ func _process(delta: float) -> void:
 	env_builder.update(_elapsed)
 	tower_builder.update(_elapsed)
 	settlement_builder.update(_elapsed)
+	if heaven != null:
+		heaven.update(delta, _elapsed)
+	if cycle_manager != null and npc_manager != null:
+		npc_manager.set_construction_state(
+			tower_builder.current_build_height,
+			tower_builder.current_built_ramp_t,
+			cycle_manager.phase == TowerCycleManager.PHASE_BUILDING
+		)
 	npc_manager.update(_elapsed, player.global_position)
 	if audio_manager != null:
 		var r_xz := sqrt(player.global_position.x * player.global_position.x + player.global_position.z * player.global_position.z)

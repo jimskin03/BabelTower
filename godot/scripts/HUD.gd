@@ -4,6 +4,7 @@ extends CanvasLayer
 signal enter_pressed()
 signal waypoint_clicked(index: int)
 signal music_toggle_clicked()
+signal skip_cycle_clicked()
 
 var _start_overlay: ColorRect
 var _hud_root: Control
@@ -16,6 +17,11 @@ var _coords_label: Label
 var _music_btn: Button
 var _start_music_btn: Button
 var _wp_buttons: Array[Button] = []
+var _cycle_label: Label
+var _cycle_fill: ColorRect
+var _cycle_panel: PanelContainer
+var _skip_btn: Button
+var _flash_rect: ColorRect
 
 const GOLD := Color(0.90, 0.76, 0.51)
 const CREAM := Color(0.96, 0.90, 0.81)
@@ -109,7 +115,7 @@ func _build_hud() -> void:
 	_hud_root.add_child(right_bar)
 
 	_music_btn = Button.new()
-	_music_btn.text = "♪ MUSIC: ON"
+	_music_btn.text = "MUSIC: ON"
 	_music_btn.focus_mode = Control.FOCUS_NONE
 	_music_btn.add_theme_font_size_override("font_size", 11)
 	_music_btn.add_theme_color_override("font_color", GOLD)
@@ -129,6 +135,61 @@ func _build_hud() -> void:
 	_coords_label.add_theme_font_size_override("font_size", 11)
 	_coords_label.add_theme_color_override("font_color", Color(CREAM.r, CREAM.g, CREAM.b, 0.88))
 	coords_panel.add_child(_coords_label)
+
+	# Top-center 5-minute construction cycle bar
+	var center_top := CenterContainer.new()
+	center_top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	center_top.offset_top = 56
+	center_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(center_top)
+
+	_cycle_panel = PanelContainer.new()
+	_cycle_panel.add_theme_stylebox_override("panel", _make_box_style(BG_PANEL, Color(GOLD.r, GOLD.g, GOLD.b, 0.35)))
+	center_top.add_child(_cycle_panel)
+
+	var chbox := HBoxContainer.new()
+	chbox.add_theme_constant_override("separation", 10)
+	_cycle_panel.add_child(chbox)
+
+	var cvbox := VBoxContainer.new()
+	cvbox.add_theme_constant_override("separation", 4)
+	chbox.add_child(cvbox)
+
+	_cycle_label = Label.new()
+	_cycle_label.text = "CONSTRUCTION · 0% · 00:00 / 05:00"
+	_cycle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cycle_label.add_theme_font_size_override("font_size", 10)
+	_cycle_label.add_theme_color_override("font_color", GOLD)
+	cvbox.add_child(_cycle_label)
+
+	var bar_bg := ColorRect.new()
+	bar_bg.custom_minimum_size = Vector2(270, 4)
+	bar_bg.color = Color(1.0, 1.0, 1.0, 0.14)
+	cvbox.add_child(bar_bg)
+
+	_cycle_fill = ColorRect.new()
+	_cycle_fill.position = Vector2.ZERO
+	_cycle_fill.size = Vector2(0, 4)
+	_cycle_fill.color = GOLD
+	bar_bg.add_child(_cycle_fill)
+
+	_skip_btn = Button.new()
+	_skip_btn.text = "SKIP >>"
+	_skip_btn.tooltip_text = "Skip ahead in construction cycle (])"
+	_skip_btn.focus_mode = Control.FOCUS_NONE
+	_skip_btn.add_theme_font_size_override("font_size", 10)
+	_skip_btn.add_theme_color_override("font_color", CREAM)
+	_skip_btn.add_theme_stylebox_override("normal", _make_box_style(Color(0.24, 0.18, 0.12, 0.72), Color(GOLD.r, GOLD.g, GOLD.b, 0.35)))
+	_skip_btn.add_theme_stylebox_override("hover", _make_box_style(Color(0.45, 0.32, 0.16, 0.88), GOLD))
+	_skip_btn.pressed.connect(func(): skip_cycle_clicked.emit())
+	chbox.add_child(_skip_btn)
+
+	# Full-screen lightning flash overlay
+	_flash_rect = ColorRect.new()
+	_flash_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_flash_rect.color = Color(1.0, 0.96, 0.82, 0.0)
+	_flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_flash_rect)
 
 	# Center crosshair
 	var ch := ColorRect.new()
@@ -259,7 +320,7 @@ func _build_start_overlay() -> void:
 	btn_row.add_child(enter)
 
 	_start_music_btn = Button.new()
-	_start_music_btn.text = "♪ MUSIC: ON"
+	_start_music_btn.text = "MUSIC: ON"
 	_start_music_btn.custom_minimum_size = Vector2(140, 44)
 	_start_music_btn.add_theme_font_size_override("font_size", 11)
 	_start_music_btn.add_theme_color_override("font_color", GOLD)
@@ -283,7 +344,7 @@ func set_active_waypoint(idx: int) -> void:
 
 
 func update_music_state(enabled: bool) -> void:
-	var txt := "♪ MUSIC: ON" if enabled else "♪ MUSIC: OFF"
+	var txt := "MUSIC: ON" if enabled else "MUSIC: OFF"
 	var col := GOLD if enabled else Color(CREAM.r, CREAM.g, CREAM.b, 0.50)
 	if _music_btn != null:
 		_music_btn.text = txt
@@ -291,6 +352,41 @@ func update_music_state(enabled: bool) -> void:
 	if _start_music_btn != null:
 		_start_music_btn.text = txt
 		_start_music_btn.add_theme_color_override("font_color", col)
+
+
+func update_cycle(phase: String, progress: float, time_sec: float, duration_sec: float) -> void:
+	if _cycle_label == null or _cycle_fill == null:
+		return
+	var pct := int(roundf(progress * 100.0))
+	var mm := int(floorf(time_sec / 60.0))
+	var ss := int(floorf(fmod(time_sec, 60.0)))
+	var dmm := int(floorf(duration_sec / 60.0))
+	if phase == "SMITING":
+		_cycle_label.text = "DIVINE WRATH · THE TOWER FALLS"
+		_cycle_label.add_theme_color_override("font_color", Color(1.0, 0.46, 0.28))
+		_cycle_fill.color = Color(1.0, 0.36, 0.20)
+		_cycle_fill.size = Vector2(270.0, 4.0)
+		if _skip_btn != null:
+			_skip_btn.visible = false
+	elif phase == "COMPLETE":
+		_cycle_label.text = "TOWER COMPLETE · ASCEND THE STAIR TO HEAVEN"
+		_cycle_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.62))
+		_cycle_fill.color = Color(1.0, 0.92, 0.52)
+		_cycle_fill.size = Vector2(270.0, 4.0)
+		if _skip_btn != null:
+			_skip_btn.visible = false
+	else:
+		_cycle_label.text = "CONSTRUCTION · %d%% · %02d:%02d / %02d:00" % [pct, mm, ss, dmm]
+		_cycle_label.add_theme_color_override("font_color", GOLD)
+		_cycle_fill.color = GOLD
+		_cycle_fill.size = Vector2(270.0 * clampf(progress, 0.0, 1.0), 4.0)
+		if _skip_btn != null:
+			_skip_btn.visible = true
+
+
+func set_screen_flash(alpha: float) -> void:
+	if _flash_rect != null:
+		_flash_rect.color = Color(1.0, 0.96, 0.82, clampf(alpha, 0.0, 1.0))
 
 
 func update_character(archetype_label: String, is_third_person: bool) -> void:

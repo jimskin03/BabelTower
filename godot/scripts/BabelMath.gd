@@ -181,7 +181,7 @@ static func get_waypoints() -> Array:
 		{
 			"name": "Cloud-Wrapped Summit",
 			"pos": Vector3(0.0, 92.25, 11.4),
-			"look_at": Vector3(10.0, 82.0, 72.0),
+			"look_at": Vector3(0.0, 108.0, 16.5),
 		},
 	]
 

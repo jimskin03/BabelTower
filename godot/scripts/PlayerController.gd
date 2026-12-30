@@ -13,6 +13,7 @@ signal jumped()
 signal landed(impact_speed: float)
 signal ui_clicked()
 signal music_toggle_requested()
+signal skip_cycle_requested()
 
 const EYE_HEIGHT := 1.75
 const WALK_SPEED := 6.2
@@ -60,6 +61,8 @@ var _current_bob: float = 0.0
 var _step_accum: float = 0.0
 var _was_on_floor: bool = true
 var _last_vy: float = 0.0
+var _shake: float = 0.0
+var _shake_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -251,10 +254,26 @@ func teleport_to_waypoint(index: int) -> void:
 	_emit_state(true)
 
 
+func add_shake(amount: float) -> void:
+	_shake = maxf(_shake, clampf(amount, 0.0, 1.5))
+
+
 func _apply_look(bob_y: float) -> void:
 	rotation.y = yaw
 	head.rotation.x = pitch
 	head.position.y = EYE_HEIGHT + (0.0 if third_person else bob_y)
+	if _shake > 0.001:
+		var ox := _shake_rng.randf_range(-_shake, _shake) * 0.28
+		var oy := _shake_rng.randf_range(-_shake, _shake) * 0.28
+		camera.h_offset = ox
+		camera.v_offset = oy
+		tp_camera.h_offset = ox
+		tp_camera.v_offset = oy
+	else:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+		tp_camera.h_offset = 0.0
+		tp_camera.v_offset = 0.0
 
 
 func _input(event: InputEvent) -> void:
@@ -292,6 +311,8 @@ func _input(event: InputEvent) -> void:
 				_fire_stone()
 			KEY_R:
 				reset_props_requested.emit()
+			KEY_BRACKETRIGHT:
+				skip_cycle_requested.emit()
 
 	if not input_enabled:
 		return
@@ -434,6 +455,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			_step_accum = 0.7
 		_current_bob = lerpf(_current_bob, target_bob, clampf(delta * 14.0, 0.0, 1.0))
+		_shake = maxf(0.0, _shake - delta * 1.4)
 		_apply_look(_current_bob)
 
 	if third_person:

@@ -4,6 +4,21 @@ extends Node3D
 var _cranes: Array = []
 var _flames: Array = []
 
+# Dynamic 10-minute construction cycle groups
+# Each tier entry: { visual: Node3D, body: StaticBody3D, y0: float, h: float, idx: int }
+var _tier_groups: Array = []
+var _ramp_slices: Array = []
+var _summit_visual: Node3D
+var _summit_body: StaticBody3D
+var _scaffolding_groups: Array = []
+var _crane_groups: Array = []
+var _construction_ring: Node3D
+var _construction_dust: Array = []
+
+var current_progress: float = 1.0
+var current_build_height: float = 92.1
+var current_built_ramp_t: float = 1.0
+
 
 func _add_tri_cw(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, uv_scale: float = 0.1) -> void:
 	st.set_uv(Vector2(a.x + a.z, a.y) * uv_scale); st.add_vertex(a)
@@ -37,7 +52,6 @@ func _append_battered_segment(
 		Vector3(s1 * r_out_top, y1, c1 * r_out_top),
 		Vector3(s1 * r_in, y1, c1 * r_in),
 	]
-	# Original Three.js CCW indices -> reversed via _add_tri_cw
 	var tris := [
 		[1, 2, 6], [1, 6, 5], # outer
 		[3, 0, 4], [3, 4, 7], # inner
@@ -81,10 +95,9 @@ func _append_solid_ring(st: SurfaceTool, inner_r: float, outer_r: float, y: floa
 		st.set_uv(Vector2(b_out1.x, b_out1.z) * 0.12); st.add_vertex(b_out1)
 		st.set_uv(Vector2(b_in1.x, b_in1.z) * 0.12); st.add_vertex(b_in1)
 
-		# Outer rim
+		# Outer & inner rim
 		_add_tri_cw(st, b_out0, b_out1, t_out1)
 		_add_tri_cw(st, b_out0, t_out1, t_out0)
-		# Inner rim
 		_add_tri_cw(st, b_in1, b_in0, t_in0)
 		_add_tri_cw(st, b_in1, t_in0, t_in1)
 
@@ -126,7 +139,6 @@ func _build_solid_ribbon_mesh(points: Array[Vector3], half_width: float, thickne
 		var u0 := acc_arr[i]
 		var u1 := acc_arr[i + 1]
 
-		# Top face (+Y CW)
 		st.set_uv(Vector2(0, u0)); st.add_vertex(a)
 		st.set_uv(Vector2(0, u1)); st.add_vertex(c)
 		st.set_uv(Vector2(1, u0)); st.add_vertex(b)
@@ -134,7 +146,6 @@ func _build_solid_ribbon_mesh(points: Array[Vector3], half_width: float, thickne
 		st.set_uv(Vector2(0, u1)); st.add_vertex(c)
 		st.set_uv(Vector2(1, u1)); st.add_vertex(d)
 
-		# Bottom face (-Y)
 		st.set_uv(Vector2(0, u0)); st.add_vertex(ab)
 		st.set_uv(Vector2(1, u0)); st.add_vertex(bb)
 		st.set_uv(Vector2(0, u1)); st.add_vertex(cb)
@@ -142,7 +153,6 @@ func _build_solid_ribbon_mesh(points: Array[Vector3], half_width: float, thickne
 		st.set_uv(Vector2(1, u1)); st.add_vertex(db)
 		st.set_uv(Vector2(0, u1)); st.add_vertex(cb)
 
-		# Outer & inner side walls
 		_add_tri_cw(st, bb, db, d)
 		_add_tri_cw(st, bb, d, b)
 		_add_tri_cw(st, cb, ab, a)
@@ -158,6 +168,8 @@ func _build_ramp_wall_mesh(
 	top_offset: float,
 	bottom_mode: String,
 	thickness: float,
+	t_offset: float = 0.0,
+	t_scale: float = 1.0,
 	skip_fn: Callable = Callable()
 ) -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -166,12 +178,13 @@ func _build_ramp_wall_mesh(
 	var r_in := radial_offset - thickness * 0.5
 	var r_out := radial_offset + thickness * 0.5
 	var count := ramp_pts.size()
+	var added := 0
 
 	for i in range(count - 1):
 		var p0 := ramp_pts[i]
 		var p1 := ramp_pts[i + 1]
 		var mid := (p0 + p1) * 0.5
-		var t := float(i) / float(count)
+		var t := t_offset + (float(i) / float(maxi(1, count - 1))) * t_scale
 		if skip_fn.is_valid() and skip_fn.call(mid, t):
 			continue
 
@@ -210,12 +223,17 @@ func _build_ramp_wall_mesh(
 		]
 		for tr in tris:
 			_add_tri_cw(st, v[tr[0]], v[tr[1]], v[tr[2]])
+		added += 1
 
+	if added == 0:
+		return null
 	st.generate_normals()
 	return st.commit()
 
 
 func _add_trimesh_collider(parent: StaticBody3D, mesh: ArrayMesh, cname: String, backface: bool = false) -> void:
+	if mesh == null:
+		return
 	var shape := mesh.create_trimesh_shape()
 	if shape == null:
 		return
@@ -253,20 +271,28 @@ func build(mats: Dictionary) -> void:
 	var wood_mat: StandardMaterial3D = mats.wood_mat
 	var bronze_mat: StandardMaterial3D = mats.bronze_mat
 
+	var rope_mat := StandardMaterial3D.new()
+	rope_mat.albedo_color = Color(0.24, 0.18, 0.12)
+	rope_mat.roughness = 0.95
+
 	var static_body := StaticBody3D.new()
 	static_body.name = "TowerStaticBody"
 	static_body.collision_layer = 1
 	static_body.collision_mask = 0
 	add_child(static_body)
 
-	# 1. Stepped battered walls, portals, windows, buttresses, cornices
-	var wall_st := SurfaceTool.new()
-	wall_st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var cornice_st := SurfaceTool.new()
-	cornice_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# 1. Stepped battered tiers (each tier has its own visual Node3D anchored at y0 + own StaticBody3D)
+	var gallery_by_tier := {
+		1: {"y": 16.05, "inner": 18.8, "outer": 31.0, "has_cols": true},
+		2: {"y": 30.05, "inner": 16.8, "outer": 26.8, "has_cols": true},
+		3: {"y": 44.05, "inner": 14.2, "outer": 22.8, "has_cols": true},
+		4: {"y": 57.05, "inner": 11.8, "outer": 19.0, "has_cols": false},
+		5: {"y": 69.05, "inner": 9.6, "outer": 15.4, "has_cols": false},
+	}
 
-	var buttress_xforms: Array[Transform3D] = []
-	var buttress_sizes: Array[Vector3] = []
+	var unit_box := BoxMesh.new()
+	unit_box.size = Vector3.ONE
+	unit_box.material = ext_mat
 
 	for t_idx in range(BabelMath.TIERS.size()):
 		var tier: Dictionary = BabelMath.TIERS[t_idx]
@@ -281,6 +307,24 @@ func build(mats: Dictionary) -> void:
 		var portals: Array = tier.portals
 		var doorways: Array = tier.doorways
 		var windows_every: int = tier.windows_every
+
+		var t_vis := Node3D.new()
+		t_vis.name = "TierVisual_%d" % t_idx
+		t_vis.position = Vector3(0.0, y0, 0.0)
+		add_child(t_vis)
+
+		var t_body := StaticBody3D.new()
+		t_body.name = "TierBody_%d" % t_idx
+		t_body.position = Vector3(0.0, y0, 0.0)
+		t_body.collision_layer = 1
+		t_body.collision_mask = 0
+		add_child(t_body)
+
+		var wall_st := SurfaceTool.new()
+		wall_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var cornice_st := SurfaceTool.new()
+		cornice_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var buttress_xforms: Array[Transform3D] = []
 
 		for i in range(segs):
 			var th0 := float(i) * d_theta
@@ -304,7 +348,7 @@ func build(mats: Dictionary) -> void:
 			var is_window := (not is_base) and (not is_doorway) and (windows_every > 0) and (i % windows_every == 0)
 
 			if is_portal:
-				_append_battered_segment(wall_st, r_bot - 1.2, r_top, r_in, y0 + 6.4, h - 6.4, th0, th1)
+				_append_battered_segment(wall_st, r_bot - 1.2, r_top, r_in, 6.4, h - 6.4, th0, th1)
 				for edge in [th0 + 0.015, th1 - 0.015]:
 					var jx := sin(edge) * (r_bot - 0.9)
 					var jz := cos(edge) * (r_bot - 0.9)
@@ -313,10 +357,10 @@ func build(mats: Dictionary) -> void:
 					jb.size = Vector3(1.1, 6.8, 1.5)
 					jm.mesh = jb
 					jm.material_override = int_mat
-					jm.position = Vector3(jx, y0 + 3.4, jz)
+					jm.position = Vector3(jx, 3.4, jz)
 					jm.rotation.y = edge
-					add_child(jm)
-					_add_box_col(static_body, jb.size, jm.position, jm.rotation)
+					t_vis.add_child(jm)
+					_add_box_col(t_body, jb.size, jm.position, jm.rotation)
 
 				var ax := sin(th_mid) * (r_bot - 0.8)
 				var az := cos(th_mid) * (r_bot - 0.8)
@@ -325,17 +369,17 @@ func build(mats: Dictionary) -> void:
 				hb.size = Vector3(6.8, 1.35, r_bot - r_in + 0.4)
 				hm.mesh = hb
 				hm.material_override = ext_mat
-				hm.position = Vector3(ax, y0 + 6.45, az)
+				hm.position = Vector3(ax, 6.45, az)
 				hm.rotation.y = th_mid
-				add_child(hm)
-				_add_box_col(static_body, hb.size, hm.position, hm.rotation)
+				t_vis.add_child(hm)
+				_add_box_col(t_body, hb.size, hm.position, hm.rotation)
 			elif is_doorway:
-				_append_battered_segment(wall_st, r_bot - 0.8, r_top, r_in, y0 + 4.8, h - 4.8, th0, th1)
+				_append_battered_segment(wall_st, r_bot - 0.8, r_top, r_in, 4.8, h - 4.8, th0, th1)
 			elif is_window:
-				_append_battered_segment(wall_st, r_bot, lerpf(r_bot, r_top, 0.25), r_in, y0, 3.4, th0, th1)
-				_append_battered_segment(wall_st, lerpf(r_bot, r_top, 0.65), r_top, r_in, y0 + 8.4, h - 8.4, th0, th1)
+				_append_battered_segment(wall_st, r_bot, lerpf(r_bot, r_top, 0.25), r_in, 0.0, 3.4, th0, th1)
+				_append_battered_segment(wall_st, lerpf(r_bot, r_top, 0.65), r_top, r_in, 8.4, h - 8.4, th0, th1)
 			else:
-				_append_battered_segment(wall_st, r_bot, r_top, r_in, y0, h, th0, th1)
+				_append_battered_segment(wall_st, r_bot, r_top, r_in, 0.0, h, th0, th1)
 
 			var rib_step := 1 if t_idx == 0 else 2
 			if i % rib_step == 0 and not is_portal:
@@ -346,69 +390,133 @@ func build(mats: Dictionary) -> void:
 				var bh := h * 0.96
 				var bd := 1.9
 				var b_rot := Vector3(0.14, th0, 0.0)
-				var b_pos := Vector3(bx, y0 + h * 0.48, bz)
+				var b_pos := Vector3(bx, h * 0.48, bz)
 				var basis := Basis.from_euler(b_rot).scaled(Vector3(bw, bh, bd))
 				buttress_xforms.append(Transform3D(basis, b_pos))
-				buttress_sizes.append(Vector3(bw, bh, bd))
-				_add_box_col(static_body, Vector3(bw, bh, bd), b_pos, b_rot)
+				_add_box_col(t_body, Vector3(bw, bh, bd), b_pos, b_rot)
 
-		_append_solid_ring(cornice_st, r_in - 0.1, r_top + 0.65, y0 + h + 0.04, 48, 0.35)
+		_append_solid_ring(cornice_st, r_in - 0.1, r_top + 0.65, h + 0.04, 48, 0.35)
 
-	wall_st.generate_normals()
-	var walls_mesh := wall_st.commit()
-	var walls_mi := MeshInstance3D.new()
-	walls_mi.name = "TowerWalls"
-	walls_mi.mesh = walls_mesh
-	walls_mi.material_override = ext_mat
-	add_child(walls_mi)
-	_add_trimesh_collider(static_body, walls_mesh, "TowerWallsCol", true)
+		if gallery_by_tier.has(t_idx):
+			var gl: Dictionary = gallery_by_tier[t_idx]
+			var ly := 0.05
+			_append_solid_ring(cornice_st, gl.inner, gl.outer, ly, 48, 0.35)
 
-	# Instanced buttresses
-	var unit_box := BoxMesh.new()
-	unit_box.size = Vector3.ONE
-	unit_box.material = ext_mat
-	var b_mm := MultiMesh.new()
-	b_mm.transform_format = MultiMesh.TRANSFORM_3D
-	b_mm.mesh = unit_box
-	b_mm.instance_count = buttress_xforms.size()
-	for i in range(buttress_xforms.size()):
-		b_mm.set_instance_transform(i, buttress_xforms[i])
-	var b_mmi := MultiMeshInstance3D.new()
-	b_mmi.name = "TowerButtresses"
-	b_mmi.multimesh = b_mm
-	add_child(b_mmi)
+			var rail := MeshInstance3D.new()
+			var tm := TorusMesh.new()
+			tm.inner_radius = gl.inner + 0.05
+			tm.outer_radius = gl.inner + 0.72
+			tm.rings = 32
+			tm.ring_segments = 6
+			rail.mesh = tm
+			rail.material_override = int_mat
+			rail.position = Vector3(0.0, ly + 0.9, 0.0)
+			t_vis.add_child(rail)
+
+			if bool(gl.has_cols):
+				for i in range(12):
+					var a := float(i) / 12.0 * TAU
+					var cx: float = sin(a) * (float(gl.inner) + 2.0)
+					var cz: float = cos(a) * (float(gl.inner) + 2.0)
+					_add_cylinder_mesh_and_col(t_vis, t_body, int_mat, 0.75, 0.88, 13.6, Vector3(cx, ly + 6.8, cz), 10)
+
+		# Interior hoist beam & rope per upper tier
+		if t_idx >= 1:
+			var blen := 36.0 - float(t_idx - 1) * 3.8
+			var beam := MeshInstance3D.new()
+			var bb := BoxMesh.new()
+			bb.size = Vector3(blen, 0.85, 0.85)
+			beam.mesh = bb
+			beam.material_override = wood_mat
+			beam.position = Vector3(0.0, 6.0, 0.0)
+			beam.rotation.y = float(t_idx - 1) * 0.95
+			t_vis.add_child(beam)
+
+			var rope := MeshInstance3D.new()
+			var rc := CylinderMesh.new()
+			rc.top_radius = 0.08
+			rc.bottom_radius = 0.08
+			rc.height = minf(12.0, h * 0.95)
+			rc.radial_segments = 6
+			rope.mesh = rc
+			rope.material_override = rope_mat
+			rope.position = Vector3(cos(float(t_idx) * 1.4) * 5.5, 0.5, sin(float(t_idx) * 1.4) * 5.5)
+			t_vis.add_child(rope)
+
+		wall_st.generate_normals()
+		var walls_mesh := wall_st.commit()
+		var walls_mi := MeshInstance3D.new()
+		walls_mi.name = "TowerWalls_%d" % t_idx
+		walls_mi.mesh = walls_mesh
+		walls_mi.material_override = ext_mat
+		t_vis.add_child(walls_mi)
+		_add_trimesh_collider(t_body, walls_mesh, "TowerWallsCol_%d" % t_idx, true)
+
+		cornice_st.generate_normals()
+		var cornice_mesh := cornice_st.commit()
+		var cornice_mi := MeshInstance3D.new()
+		cornice_mi.name = "Cornice_%d" % t_idx
+		cornice_mi.mesh = cornice_mesh
+		cornice_mi.material_override = paver_mat
+		t_vis.add_child(cornice_mi)
+		_add_trimesh_collider(t_body, cornice_mesh, "CorniceCol_%d" % t_idx, true)
+
+		if not buttress_xforms.is_empty():
+			var b_mm := MultiMesh.new()
+			b_mm.transform_format = MultiMesh.TRANSFORM_3D
+			b_mm.mesh = unit_box
+			b_mm.instance_count = buttress_xforms.size()
+			for i in range(buttress_xforms.size()):
+				b_mm.set_instance_transform(i, buttress_xforms[i])
+			var b_mmi := MultiMeshInstance3D.new()
+			b_mmi.name = "Buttresses_%d" % t_idx
+			b_mmi.multimesh = b_mm
+			t_vis.add_child(b_mmi)
+
+		# Curved stone staircases attached to their owning tier
+		if t_idx == 0:
+			_build_curved_staircase(t_vis, t_body, paver_mat, 0.1, 16.1, 29.8, 0.45, 2.05, 4.0)
+		elif t_idx == 1:
+			_build_curved_staircase(t_vis, t_body, paver_mat, 0.1, 14.1, 25.4, 2.35, 3.85, 3.6)
+		elif t_idx == 2:
+			_build_curved_staircase(t_vis, t_body, paver_mat, 0.1, 14.1, 21.6, 4.15, 5.55, 3.4)
+
+		_tier_groups.append({
+			"visual": t_vis,
+			"body": t_body,
+			"y0": y0,
+			"h": h,
+			"idx": t_idx,
+		})
 
 	# 2. Jagged twin-peaked summit crown + walkable summit deck
-	_build_peak_cluster(static_body, ext_mat, -7.2, 1.5, 91.5, 20.5, 0.3)
-	_build_peak_cluster(static_body, ext_mat, 7.8, -1.8, 91.5, 17.5, 1.8)
-	_append_solid_ring(cornice_st, 4.2, 15.2, 92.1, 32, 0.4)
+	_summit_visual = Node3D.new()
+	_summit_visual.name = "SummitVisual"
+	_summit_visual.position = Vector3(0.0, 91.5, 0.0)
+	add_child(_summit_visual)
 
-	# 3. Continuous Exterior Spiral Ramp (zero Z-fighting: retaining & bridge strictly BELOW deck!)
-	var ramp_samples := 360
-	var ramp_pts: Array[Vector3] = []
-	for i in range(ramp_samples + 1):
-		var t := float(i) / float(ramp_samples)
-		var rp := BabelMath.get_ramp_point(t)
-		ramp_pts.append(Vector3(rp.x, float(rp.y) + 0.14, rp.z))
+	_summit_body = StaticBody3D.new()
+	_summit_body.name = "SummitBody"
+	_summit_body.position = Vector3(0.0, 91.5, 0.0)
+	_summit_body.collision_layer = 1
+	_summit_body.collision_mask = 0
+	add_child(_summit_body)
 
-	var ramp_deck_mesh := _build_solid_ribbon_mesh(ramp_pts, BabelMath.RAMP_WIDTH * 0.5, 0.22)
-	var ramp_deck_mi := MeshInstance3D.new()
-	ramp_deck_mi.name = "SpiralRampDeck"
-	ramp_deck_mi.mesh = ramp_deck_mesh
-	ramp_deck_mi.material_override = paver_mat
-	add_child(ramp_deck_mi)
-	_add_trimesh_collider(static_body, ramp_deck_mesh, "SpiralRampDeckCol", true)
+	_build_peak_cluster(_summit_visual, _summit_body, ext_mat, -7.2, 1.5, 0.0, 20.5, 0.3)
+	_build_peak_cluster(_summit_visual, _summit_body, ext_mat, 7.8, -1.8, 0.0, 17.5, 1.8)
+	var sum_st := SurfaceTool.new()
+	sum_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append_solid_ring(sum_st, 4.2, 15.2, 0.6, 32, 0.4)
+	sum_st.generate_normals()
+	var sum_mesh := sum_st.commit()
+	var sum_mi := MeshInstance3D.new()
+	sum_mi.name = "SummitDeck"
+	sum_mi.mesh = sum_mesh
+	sum_mi.material_override = paver_mat
+	_summit_visual.add_child(sum_mi)
+	_add_trimesh_collider(_summit_body, sum_mesh, "SummitDeckCol", true)
 
-	var parapet_mesh := _build_ramp_wall_mesh(
-		ramp_pts, BabelMath.RAMP_WIDTH * 0.5 - 0.34, 1.15, "parapet", 0.72
-	)
-	var parapet_mi := MeshInstance3D.new()
-	parapet_mi.name = "SpiralRampParapet"
-	parapet_mi.mesh = parapet_mesh
-	parapet_mi.material_override = ext_mat
-	add_child(parapet_mi)
-	_add_trimesh_collider(static_body, parapet_mesh, "SpiralRampParapetCol", true)
-
+	# 3. Continuous Exterior Spiral Ramp split into 7 buildable height slices (zero Z-fighting!)
 	var skip_portal := func(mid: Vector3, t: float) -> bool:
 		var th := atan2(mid.x, mid.z)
 		return t < 0.055 and absf(th) < 0.135
@@ -417,28 +525,72 @@ func build(mats: Dictionary) -> void:
 		var th := atan2(mid.x, mid.z)
 		return not (t < 0.055 and absf(th) < 0.135)
 
-	# Strictly below deck top (-0.18) and inset inside parapet edges (RAMP_WIDTH - 0.24)
-	var retain_mesh := _build_ramp_wall_mesh(
-		ramp_pts, -0.10, -0.18, "retain", BabelMath.RAMP_WIDTH - 0.24, skip_portal
-	)
-	var retain_mi := MeshInstance3D.new()
-	retain_mi.name = "SpiralRampRetaining"
-	retain_mi.mesh = retain_mesh
-	retain_mi.material_override = ext_mat
-	add_child(retain_mi)
-	_add_trimesh_collider(static_body, retain_mesh, "SpiralRampRetainingCol", true)
+	var slice_bounds := [0.0, 0.145, 0.285, 0.445, 0.595, 0.735, 0.875, 1.0]
+	for si in range(7):
+		var t_a: float = slice_bounds[si]
+		var t_b: float = slice_bounds[si + 1]
+		var samples := 54
+		var pts: Array[Vector3] = []
+		var y_min := 999.0
+		for i in range(samples + 1):
+			var tt := lerpf(t_a, t_b, float(i) / float(samples))
+			var rp := BabelMath.get_ramp_point(tt)
+			var ry := float(rp.y) + 0.14
+			if ry < y_min:
+				y_min = ry
+			pts.append(Vector3(rp.x, ry, rp.z))
 
-	var bridge_mesh := _build_ramp_wall_mesh(
-		ramp_pts, -0.10, -0.18, "bridge", BabelMath.RAMP_WIDTH - 0.24, keep_portal
-	)
-	var bridge_mi := MeshInstance3D.new()
-	bridge_mi.name = "SpiralRampPortalBridge"
-	bridge_mi.mesh = bridge_mesh
-	bridge_mi.material_override = ext_mat
-	add_child(bridge_mi)
-	_add_trimesh_collider(static_body, bridge_mesh, "SpiralRampBridgeCol", true)
+		var r_vis := Node3D.new()
+		r_vis.name = "RampSliceVisual_%d" % si
+		add_child(r_vis)
 
-	# Ground approach wedge
+		var r_body := StaticBody3D.new()
+		r_body.name = "RampSliceBody_%d" % si
+		r_body.collision_layer = 1
+		r_body.collision_mask = 0
+		add_child(r_body)
+
+		var deck_mesh := _build_solid_ribbon_mesh(pts, BabelMath.RAMP_WIDTH * 0.5, 0.22)
+		var deck_mi := MeshInstance3D.new()
+		deck_mi.name = "SpiralRampDeck_%d" % si
+		deck_mi.mesh = deck_mesh
+		deck_mi.material_override = paver_mat
+		r_vis.add_child(deck_mi)
+		_add_trimesh_collider(r_body, deck_mesh, "SpiralRampDeckCol_%d" % si, true)
+
+		var parapet_mesh := _build_ramp_wall_mesh(pts, BabelMath.RAMP_WIDTH * 0.5 - 0.34, 1.15, "parapet", 0.72, t_a, t_b - t_a)
+		if parapet_mesh != null:
+			var p_mi := MeshInstance3D.new()
+			p_mi.mesh = parapet_mesh
+			p_mi.material_override = ext_mat
+			r_vis.add_child(p_mi)
+			_add_trimesh_collider(r_body, parapet_mesh, "SpiralRampParapetCol_%d" % si, true)
+
+		var retain_mesh := _build_ramp_wall_mesh(pts, -0.10, -0.18, "retain", BabelMath.RAMP_WIDTH - 0.24, t_a, t_b - t_a, skip_portal)
+		if retain_mesh != null:
+			var rt_mi := MeshInstance3D.new()
+			rt_mi.mesh = retain_mesh
+			rt_mi.material_override = ext_mat
+			r_vis.add_child(rt_mi)
+			_add_trimesh_collider(r_body, retain_mesh, "SpiralRampRetainCol_%d" % si, true)
+
+		var bridge_mesh := _build_ramp_wall_mesh(pts, -0.10, -0.18, "bridge", BabelMath.RAMP_WIDTH - 0.24, t_a, t_b - t_a, keep_portal)
+		if bridge_mesh != null:
+			var br_mi := MeshInstance3D.new()
+			br_mi.mesh = bridge_mesh
+			br_mi.material_override = ext_mat
+			r_vis.add_child(br_mi)
+			_add_trimesh_collider(r_body, bridge_mesh, "SpiralRampBridgeCol_%d" % si, true)
+
+		_ramp_slices.append({
+			"visual": r_vis,
+			"body": r_body,
+			"t_a": t_a,
+			"t_b": t_b,
+			"idx": si,
+		})
+
+	# Ground approach wedge (always visible)
 	var wedge_pts: Array[Vector3] = [
 		Vector3(sin(BabelMath.RAMP_START_THETA + 0.18) * 45.2, 0.05, cos(BabelMath.RAMP_START_THETA + 0.18) * 45.2),
 		Vector3(sin(BabelMath.RAMP_START_THETA) * 45.2, 0.16, cos(BabelMath.RAMP_START_THETA) * 45.2),
@@ -451,7 +603,7 @@ func build(mats: Dictionary) -> void:
 	add_child(wedge_mi)
 	_add_trimesh_collider(static_body, wedge_mesh, "RampWedgeCol", true)
 
-	# 4. Grand Atrium & Multi-level Interior
+	# 4. Grand Atrium & Floor (always built)
 	var atrium_floor := CylinderMesh.new()
 	atrium_floor.top_radius = 35.6
 	atrium_floor.bottom_radius = 35.6
@@ -465,9 +617,8 @@ func build(mats: Dictionary) -> void:
 	add_child(af_mi)
 	_add_cyl_col(static_body, 35.6, 0.3, Vector3(0.0, -0.07, 0.0))
 
-	# Central dais
-	_add_cylinder_mesh_and_col(static_body, int_mat, 7.2, 7.8, 0.75, Vector3(0.0, 0.4, 0.0))
-	_add_cylinder_mesh_and_col(static_body, paver_mat, 4.4, 4.9, 0.85, Vector3(0.0, 1.1, 0.0))
+	_add_cylinder_mesh_and_col(self, static_body, int_mat, 7.2, 7.8, 0.75, Vector3(0.0, 0.4, 0.0))
+	_add_cylinder_mesh_and_col(self, static_body, paver_mat, 4.4, 4.9, 0.85, Vector3(0.0, 1.1, 0.0))
 	for m in range(6):
 		var r := 1.65 - float(m) * 0.24
 		var mini := MeshInstance3D.new()
@@ -481,7 +632,6 @@ func build(mats: Dictionary) -> void:
 		mini.position = Vector3(0.0, 1.7 + float(m) * 0.4, 0.0)
 		add_child(mini)
 
-	# 16-pillar colonnade
 	var col_radius := 21.5
 	for i in range(16):
 		var a := float(i) / 16.0 * TAU
@@ -498,7 +648,7 @@ func build(mats: Dictionary) -> void:
 		add_child(plinth)
 		_add_box_col(static_body, pb.size, plinth.position, plinth.rotation)
 
-		_add_cylinder_mesh_and_col(static_body, int_mat, 1.18, 1.38, 13.4, Vector3(px, 8.1, pz), 14)
+		_add_cylinder_mesh_and_col(self, static_body, int_mat, 1.18, 1.38, 13.4, Vector3(px, 8.1, pz), 14)
 
 		var cap := MeshInstance3D.new()
 		var cb := BoxMesh.new()
@@ -516,79 +666,7 @@ func build(mats: Dictionary) -> void:
 		_add_torch(bronze_mat, Vector3(side, 0.05, 44.2))
 		_add_torch(bronze_mat, Vector3(side, 0.08, 32.5))
 
-	# Upper interior ring galleries
-	var gallery_levels := [
-		{"y": 16.05, "inner": 18.8, "outer": 31.0},
-		{"y": 30.05, "inner": 16.8, "outer": 26.8},
-		{"y": 44.05, "inner": 14.2, "outer": 22.8},
-		{"y": 57.05, "inner": 11.8, "outer": 19.0},
-		{"y": 69.05, "inner": 9.6, "outer": 15.4},
-	]
-	for gi in range(gallery_levels.size()):
-		var gl: Dictionary = gallery_levels[gi]
-		_append_solid_ring(cornice_st, gl.inner, gl.outer, gl.y, 48, 0.35)
-
-		# Inner balustrade torus
-		var rail := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = gl.inner + 0.05
-		tm.outer_radius = gl.inner + 0.72
-		tm.rings = 32
-		tm.ring_segments = 6
-		rail.mesh = tm
-		rail.material_override = int_mat
-		rail.position = Vector3(0.0, gl.y + 0.9, 0.0)
-		add_child(rail)
-
-		if gi < 3:
-			for i in range(12):
-				var a := float(i) / 12.0 * TAU
-				var cx: float = sin(a) * (float(gl.inner) + 2.0)
-				var cz: float = cos(a) * (float(gl.inner) + 2.0)
-				_add_cylinder_mesh_and_col(static_body, int_mat, 0.75, 0.88, 13.6, Vector3(cx, gl.y + 6.8, cz), 10)
-
-	cornice_st.generate_normals()
-	var cornice_mesh := cornice_st.commit()
-	var cornice_mi := MeshInstance3D.new()
-	cornice_mi.name = "CornicesAndGalleries"
-	cornice_mi.mesh = cornice_mesh
-	cornice_mi.material_override = paver_mat
-	add_child(cornice_mi)
-	_add_trimesh_collider(static_body, cornice_mesh, "CornicesAndGalleriesCol", true)
-
-	# 3 interior curved stone staircases
-	_build_curved_staircase(static_body, paver_mat, 0.1, 16.1, 29.8, 0.45, 2.05, 4.0)
-	_build_curved_staircase(static_body, paver_mat, 16.1, 30.1, 25.4, 2.35, 3.85, 3.6)
-	_build_curved_staircase(static_body, paver_mat, 30.1, 44.1, 21.6, 4.15, 5.55, 3.4)
-
-	# Hoist beams & ropes inside central oculus
-	var rope_mat := StandardMaterial3D.new()
-	rope_mat.albedo_color = Color(0.24, 0.18, 0.12)
-	rope_mat.roughness = 0.95
-	for i in range(6):
-		var by := 22.0 + float(i) * 11.5
-		var blen := 36.0 - float(i) * 3.8
-		var beam := MeshInstance3D.new()
-		var bb := BoxMesh.new()
-		bb.size = Vector3(blen, 0.85, 0.85)
-		beam.mesh = bb
-		beam.material_override = wood_mat
-		beam.position = Vector3(0.0, by, 0.0)
-		beam.rotation.y = float(i) * 0.95
-		add_child(beam)
-
-		var rope := MeshInstance3D.new()
-		var rc := CylinderMesh.new()
-		rc.top_radius = 0.08
-		rc.bottom_radius = 0.08
-		rc.height = by * 0.65
-		rc.radial_segments = 6
-		rope.mesh = rc
-		rope.material_override = rope_mat
-		rope.position = Vector3(cos(float(i) * 1.4) * 5.5, by - by * 0.325, sin(float(i) * 1.4) * 5.5)
-		add_child(rope)
-
-	# Volumetric sunbeams
+	# Volumetric sunbeams inside atrium
 	var beam_mat := StandardMaterial3D.new()
 	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	beam_mat.albedo_color = Color(1.0, 0.84, 0.59, 0.05)
@@ -610,27 +688,72 @@ func build(mats: Dictionary) -> void:
 		sm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(sm)
 
-	# 5. Instanced Scaffolding
+	# 5. Tier-linked Scaffolding
 	_build_scaffolding(wood_mat)
 
-	# 6. Wooden Jib Cranes
+	# 6. Wooden Jib Cranes linked to tier height
 	var crane_placements := [
-		{"pos": Vector3(-32.2, 30.0, 10.2), "yaw": -1.15, "scale": 1.05},
-		{"pos": Vector3(-23.0, 57.0, 6.5), "yaw": -1.45, "scale": 0.95},
-		{"pos": Vector3(26.2, 44.0, 11.4), "yaw": 1.18, "scale": 1.0},
-		{"pos": Vector3(20.6, 57.0, 10.2), "yaw": 1.05, "scale": 0.92},
-		{"pos": Vector3(16.2, 69.0, 8.6), "yaw": 0.92, "scale": 0.85},
-		{"pos": Vector3(-14.8, 69.0, 10.8), "yaw": -0.92, "scale": 0.88},
-		{"pos": Vector3(10.5, 92.0, 4.0), "yaw": 0.65, "scale": 0.85},
-		{"pos": Vector3(-9.5, 92.0, -4.2), "yaw": -2.1, "scale": 0.82},
-		{"pos": Vector3(2.0, 81.0, -14.8), "yaw": 3.1, "scale": 0.9},
+		{"pos": Vector3(-32.2, 30.0, 10.2), "yaw": -1.15, "scale": 1.05, "tier": 1},
+		{"pos": Vector3(-23.0, 57.0, 6.5), "yaw": -1.45, "scale": 0.95, "tier": 3},
+		{"pos": Vector3(26.2, 44.0, 11.4), "yaw": 1.18, "scale": 1.0, "tier": 2},
+		{"pos": Vector3(20.6, 57.0, 10.2), "yaw": 1.05, "scale": 0.92, "tier": 3},
+		{"pos": Vector3(16.2, 69.0, 8.6), "yaw": 0.92, "scale": 0.85, "tier": 4},
+		{"pos": Vector3(-14.8, 69.0, 10.8), "yaw": -0.92, "scale": 0.88, "tier": 4},
+		{"pos": Vector3(10.5, 92.0, 4.0), "yaw": 0.65, "scale": 0.85, "tier": 6},
+		{"pos": Vector3(-9.5, 92.0, -4.2), "yaw": -2.1, "scale": 0.82, "tier": 6},
+		{"pos": Vector3(2.0, 81.0, -14.8), "yaw": 3.1, "scale": 0.9, "tier": 5},
 	]
 	for idx in range(crane_placements.size()):
 		var cp: Dictionary = crane_placements[idx]
-		_add_crane(static_body, wood_mat, ext_mat, rope_mat, cp.pos, cp.yaw, cp.scale, float(idx) * 1.17)
+		_add_crane(wood_mat, ext_mat, rope_mat, cp.pos, cp.yaw, cp.scale, float(idx) * 1.17, int(cp.tier))
+
+	# 7. Active Rising Construction Ring (timber work deck + stone dust puffs at current frontier)
+	_build_construction_ring(wood_mat)
+
+
+func _build_construction_ring(wood_mat: StandardMaterial3D) -> void:
+	_construction_ring = Node3D.new()
+	_construction_ring.name = "ActiveConstructionRing"
+	add_child(_construction_ring)
+
+	var plank_mat := wood_mat.duplicate() as StandardMaterial3D
+	plank_mat.albedo_color = Color(0.58, 0.42, 0.25)
+
+	var planks := 16
+	for i in range(planks):
+		var a := float(i) / float(planks) * TAU
+		var p := MeshInstance3D.new()
+		var bx := BoxMesh.new()
+		bx.size = Vector3(4.8, 0.35, 2.2)
+		p.mesh = bx
+		p.material_override = plank_mat
+		p.position = Vector3(sin(a), 0.15, cos(a))
+		p.rotation.y = a
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_construction_ring.add_child(p)
+
+	var dust_mat := StandardMaterial3D.new()
+	dust_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dust_mat.albedo_color = Color(0.92, 0.80, 0.62, 0.28)
+	dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dust_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var puff_mesh := SphereMesh.new()
+	puff_mesh.radius = 1.6
+	puff_mesh.height = 1.8
+	puff_mesh.radial_segments = 8
+	puff_mesh.rings = 4
+	for i in range(10):
+		var a := float(i) / 10.0 * TAU
+		var dm := MeshInstance3D.new()
+		dm.mesh = puff_mesh
+		dm.material_override = dust_mat
+		dm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_construction_ring.add_child(dm)
+		_construction_dust.append({"node": dm, "angle": a, "phase": float(i) * 0.73})
 
 
 func _build_peak_cluster(
+	parent: Node3D,
 	body: StaticBody3D,
 	mat: StandardMaterial3D,
 	cx: float,
@@ -652,11 +775,12 @@ func _build_peak_cluster(
 		mi.material_override = mat
 		mi.position = Vector3(cx + cos(a) * dist, base_y + h * 0.5, cz + sin(a) * dist)
 		mi.rotation.y = a
-		add_child(mi)
+		parent.add_child(mi)
 		_add_box_col(body, bx.size, mi.position, mi.rotation)
 
 
 func _add_cylinder_mesh_and_col(
+	parent: Node3D,
 	body: StaticBody3D,
 	mat: StandardMaterial3D,
 	top_r: float,
@@ -674,11 +798,12 @@ func _add_cylinder_mesh_and_col(
 	mi.mesh = cm
 	mi.material_override = mat
 	mi.position = pos
-	add_child(mi)
+	parent.add_child(mi)
 	_add_cyl_col(body, maxf(top_r, bot_r), height, pos)
 
 
 func _build_curved_staircase(
+	parent: Node3D,
 	body: StaticBody3D,
 	mat: StandardMaterial3D,
 	y_start: float,
@@ -700,7 +825,7 @@ func _build_curved_staircase(
 	var deck_mi := MeshInstance3D.new()
 	deck_mi.mesh = deck_mesh
 	deck_mi.material_override = mat
-	add_child(deck_mi)
+	parent.add_child(deck_mi)
 	_add_trimesh_collider(body, deck_mesh, "CurvedStairCol", true)
 
 	var riser_mesh := BoxMesh.new()
@@ -720,7 +845,7 @@ func _build_curved_staircase(
 		mm.set_instance_transform(i, Transform3D(Basis.from_euler(Vector3(0.0, yaw, 0.0)), mid))
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	add_child(mmi)
+	parent.add_child(mmi)
 
 
 func _add_torch(bronze_mat: StandardMaterial3D, pos: Vector3) -> void:
@@ -759,24 +884,28 @@ func _add_torch(bronze_mat: StandardMaterial3D, pos: Vector3) -> void:
 
 func _build_scaffolding(wood_mat: StandardMaterial3D) -> void:
 	var specs := [
-		{"theta": -0.58, "r": 43.2, "y": 0.0, "levels": 9, "w": 12.5, "d": 3.4},
-		{"theta": 0.92, "r": 43.2, "y": 0.0, "levels": 7, "w": 11.5, "d": 3.4},
-		{"theta": 0.68, "r": 34.4, "y": 26.0, "levels": 7, "w": 11.0, "d": 3.2},
-		{"theta": -0.92, "r": 34.0, "y": 30.0, "levels": 7, "w": 10.0, "d": 3.2},
-		{"theta": 0.18, "r": 24.4, "y": 55.0, "levels": 8, "w": 16.0, "d": 3.2},
-		{"theta": -0.35, "r": 24.4, "y": 57.0, "levels": 7, "w": 13.0, "d": 3.0},
-		{"theta": 0.85, "r": 24.2, "y": 56.0, "levels": 7, "w": 12.0, "d": 3.0},
-		{"theta": -1.15, "r": 22.8, "y": 62.0, "levels": 7, "w": 11.0, "d": 2.9},
-		{"theta": 2.2, "r": 23.0, "y": 58.0, "levels": 7, "w": 12.0, "d": 3.0},
-		{"theta": -2.5, "r": 22.6, "y": 60.0, "levels": 6, "w": 12.0, "d": 3.0},
-		{"theta": -0.15, "r": 16.2, "y": 80.0, "levels": 8, "w": 13.5, "d": 3.0},
-		{"theta": 0.72, "r": 16.0, "y": 80.0, "levels": 8, "w": 12.0, "d": 2.9},
-		{"theta": -1.02, "r": 16.0, "y": 81.0, "levels": 7, "w": 11.0, "d": 2.8},
-		{"theta": 1.85, "r": 15.8, "y": 82.0, "levels": 7, "w": 11.0, "d": 2.8},
-		{"theta": -2.4, "r": 15.8, "y": 81.0, "levels": 7, "w": 12.0, "d": 2.8},
+		{"theta": -0.58, "r": 43.2, "y": 0.0, "levels": 9, "w": 12.5, "d": 3.4, "tier": 0},
+		{"theta": 0.92, "r": 43.2, "y": 0.0, "levels": 7, "w": 11.5, "d": 3.4, "tier": 0},
+		{"theta": 0.68, "r": 34.4, "y": 26.0, "levels": 7, "w": 11.0, "d": 3.2, "tier": 1},
+		{"theta": -0.92, "r": 34.0, "y": 30.0, "levels": 7, "w": 10.0, "d": 3.2, "tier": 2},
+		{"theta": 0.18, "r": 24.4, "y": 55.0, "levels": 8, "w": 16.0, "d": 3.2, "tier": 3},
+		{"theta": -0.35, "r": 24.4, "y": 57.0, "levels": 7, "w": 13.0, "d": 3.0, "tier": 4},
+		{"theta": 0.85, "r": 24.2, "y": 56.0, "levels": 7, "w": 12.0, "d": 3.0, "tier": 4},
+		{"theta": -1.15, "r": 22.8, "y": 62.0, "levels": 7, "w": 11.0, "d": 2.9, "tier": 4},
+		{"theta": 2.2, "r": 23.0, "y": 58.0, "levels": 7, "w": 12.0, "d": 3.0, "tier": 4},
+		{"theta": -2.5, "r": 22.6, "y": 60.0, "levels": 6, "w": 12.0, "d": 3.0, "tier": 4},
+		{"theta": -0.15, "r": 16.2, "y": 80.0, "levels": 8, "w": 13.5, "d": 3.0, "tier": 6},
+		{"theta": 0.72, "r": 16.0, "y": 80.0, "levels": 8, "w": 12.0, "d": 2.9, "tier": 6},
+		{"theta": -1.02, "r": 16.0, "y": 81.0, "levels": 7, "w": 11.0, "d": 2.8, "tier": 6},
+		{"theta": 1.85, "r": 15.8, "y": 82.0, "levels": 7, "w": 11.0, "d": 2.8, "tier": 6},
+		{"theta": -2.4, "r": 15.8, "y": 81.0, "levels": 7, "w": 12.0, "d": 2.8, "tier": 6},
 	]
-	var xforms: Array[Transform3D] = []
-	for s in specs:
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	box.material = wood_mat
+
+	for si in range(specs.size()):
+		var s: Dictionary = specs[si]
 		var th: float = s.theta
 		var cx: float = sin(th) * float(s.r)
 		var cz: float = cos(th) * float(s.r)
@@ -789,6 +918,7 @@ func _build_scaffolding(wood_mat: StandardMaterial3D) -> void:
 		var cos_y := cos(th)
 		var sin_y := sin(th)
 
+		var xforms: Array[Transform3D] = []
 		var to_w := func(lx: float, ly: float, lz: float) -> Vector3:
 			return Vector3(cx + lx * cos_y + lz * sin_y, y_bot + ly, cz - lx * sin_y + lz * cos_y)
 
@@ -812,31 +942,29 @@ func _build_scaffolding(wood_mat: StandardMaterial3D) -> void:
 				var b := Basis.from_euler(Vector3(0.0, th, 0.0)).scaled(Vector3(w + 0.15, 0.14, d + 0.06))
 				xforms.append(Transform3D(b, to_w.call(0.0, ly + 0.16, 0.0)))
 
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	box.material = wood_mat
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = box
-	mm.instance_count = xforms.size()
-	for i in range(xforms.size()):
-		mm.set_instance_transform(i, xforms[i])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "Scaffolding"
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = box
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, xforms[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Scaffold_%d" % si
+		mmi.multimesh = mm
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mmi)
+		_scaffolding_groups.append({"node": mmi, "tier": int(s.tier)})
 
 
 func _add_crane(
-	body: StaticBody3D,
 	wood_mat: StandardMaterial3D,
 	stone_mat: StandardMaterial3D,
 	rope_mat: StandardMaterial3D,
 	pos: Vector3,
 	yaw: float,
 	s: float,
-	phase: float
+	phase: float,
+	tier_idx: int
 ) -> void:
 	var g := Node3D.new()
 	g.position = pos
@@ -849,7 +977,6 @@ func _add_crane(
 	mast.material_override = wood_mat
 	mast.position.y = 5.75
 	g.add_child(mast)
-	_add_box_col(body, mb.size * s, pos + Vector3(0, 5.75 * s, 0), Vector3(0, yaw, 0))
 
 	var boom := MeshInstance3D.new()
 	var bb := BoxMesh.new(); bb.size = Vector3(0.45, 0.55, 14.5)
@@ -878,15 +1005,125 @@ func _add_crane(
 
 	g.add_child(pendulum)
 	add_child(g)
-	_cranes.append({"node": pendulum, "phase": phase})
+	_cranes.append({"node": pendulum, "phase": phase, "blk": blk})
+	_crane_groups.append({"node": g, "tier": tier_idx})
+
+
+func set_build_progress(progress: float, strike_collapse: float = 0.0) -> void:
+	current_progress = clampf(progress, 0.0, 1.0)
+	var eff := current_progress * (1.0 - clampf(strike_collapse, 0.0, 1.0))
+
+	# Tier 0 (base, y=0..16m) always stands firm
+	var max_y := 16.0
+	var max_built_tier := 0
+
+	for tg in _tier_groups:
+		var idx: int = int(tg.idx)
+		var vis: Node3D = tg.visual
+		var body: StaticBody3D = tg.body
+		if idx == 0:
+			vis.visible = true
+			vis.scale = Vector3.ONE
+			body.collision_layer = 1
+			continue
+
+		# Tiers 1..6 rise smoothly across eff in [0.0..0.94]
+		var span_a := float(idx - 1) / 6.0 * 0.94
+		var span_b := float(idx) / 6.0 * 0.94
+		var local_t := clampf((eff - span_a) / maxf(0.001, span_b - span_a), 0.0, 1.0)
+		var eased := local_t * local_t * (3.0 - 2.0 * local_t)
+
+		if local_t <= 0.005:
+			vis.visible = false
+			body.collision_layer = 0
+		else:
+			vis.visible = true
+			vis.scale = Vector3(1.0, maxf(0.02, eased), 1.0)
+			body.collision_layer = 1 if local_t >= 0.35 else 0
+			var top_y: float = float(tg.y0) + float(tg.h) * eased
+			if top_y > max_y:
+				max_y = top_y
+			max_built_tier = maxi(max_built_tier, idx)
+
+	# Summit crown & deck rises during final stretch [0.88..1.0]
+	if _summit_visual != null and _summit_body != null:
+		var s_t := clampf((eff - 0.88) / 0.12, 0.0, 1.0)
+		if s_t <= 0.005:
+			_summit_visual.visible = false
+			_summit_body.collision_layer = 0
+		else:
+			_summit_visual.visible = true
+			_summit_visual.scale = Vector3(1.0, maxf(0.05, s_t), 1.0)
+			_summit_body.collision_layer = 1 if s_t >= 0.4 else 0
+			if s_t >= 0.99:
+				max_y = 92.1
+
+	# Spiral ramp slices match tier growth
+	var max_rt := 0.145
+	for rs in _ramp_slices:
+		var si: int = int(rs.idx)
+		var rvis: Node3D = rs.visual
+		var rbody: StaticBody3D = rs.body
+		if si == 0:
+			rvis.visible = true
+			rbody.collision_layer = 1
+			continue
+		var need_p := float(si - 1) / 6.0 * 0.94
+		var built := eff >= need_p
+		rvis.visible = built
+		rbody.collision_layer = 1 if built else 0
+		if built:
+			max_rt = maxf(max_rt, float(rs.t_b))
+
+	# Show scaffolding & cranes only on built/active tiers
+	for sg in _scaffolding_groups:
+		var n: Node3D = sg.node
+		var t_req: int = int(sg.tier)
+		n.visible = (t_req == 0) or (t_req <= max_built_tier and eff < 0.995)
+		if eff >= 0.995 and t_req >= 6:
+			# Hide high summit scaffolding once tower reaches radiant completion
+			n.visible = false
+
+	for cg in _crane_groups:
+		var n: Node3D = cg.node
+		var t_req: int = int(cg.tier)
+		n.visible = (t_req <= max_built_tier + 1) and (eff < 0.995 or t_req < 5)
+
+	current_build_height = max_y
+	current_built_ramp_t = clampf(max_rt, 0.145, 1.0)
+
+	# Position active construction ring right at the current rising top edge
+	if _construction_ring != null:
+		var active := eff < 0.995 and strike_collapse < 0.05
+		_construction_ring.visible = active
+		if active:
+			var r_top := lerpf(40.5, 15.8, clampf((max_y - 16.0) / 76.0, 0.0, 1.0))
+			_construction_ring.position = Vector3(0.0, max_y, 0.0)
+			for ci in range(16):
+				var p := _construction_ring.get_child(ci) as Node3D
+				var a := float(ci) / 16.0 * TAU
+				p.position = Vector3(sin(a) * r_top, 0.15, cos(a) * r_top)
 
 
 func update(elapsed: float) -> void:
 	for c in _cranes:
 		var node: Node3D = c.node
-		node.rotation.z = sin(elapsed * 0.85 + c.phase) * 0.055
-		node.rotation.x = cos(elapsed * 0.62 + c.phase) * 0.038
+		var phase: float = c.phase
+		node.rotation.z = sin(elapsed * 0.85 + phase) * 0.055
+		node.rotation.x = cos(elapsed * 0.62 + phase) * 0.038
+		var blk: Node3D = c.blk
+		blk.position.y = -12.8 + sin(elapsed * 0.55 + phase) * 1.4
 	for i in range(_flames.size()):
 		var f: MeshInstance3D = _flames[i]
 		var fl := 0.88 + sin(elapsed * 9.5 + float(i) * 2.1) * 0.14 + cos(elapsed * 17.3 + float(i)) * 0.07
 		f.scale = Vector3(fl, 0.85 + sin(elapsed * 12.1 + float(i)) * 0.22, fl)
+	if _construction_ring != null and _construction_ring.visible:
+		var r_top := lerpf(40.5, 15.8, clampf((current_build_height - 16.0) / 76.0, 0.0, 1.0))
+		for d in _construction_dust:
+			var dm: Node3D = d.node
+			var a: float = float(d.angle) + elapsed * 0.08
+			var ph: float = float(d.phase)
+			var cycle := fposmod(elapsed * 0.35 + ph, 1.0)
+			dm.position = Vector3(sin(a) * (r_top + 1.4), 0.3 + cycle * 3.8, cos(a) * (r_top + 1.4))
+			var sc := lerpf(0.65, 1.9, cycle)
+			dm.scale = Vector3.ONE * sc

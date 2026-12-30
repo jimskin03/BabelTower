@@ -40,6 +40,7 @@ func _ready() -> void:
 	for sname in [
 		"footstep_stone", "footstep_sand", "jump", "land",
 		"stone_throw", "stone_impact", "waypoint", "ui_click",
+		"thunder", "heaven_chime",
 	]:
 		var st := load("res://assets/audio/sfx_%s.wav" % sname) as AudioStream
 		sfx_streams[sname] = st
@@ -54,7 +55,7 @@ func _ready() -> void:
 func all_loaded() -> bool:
 	if music_player.stream == null or wind_player.stream == null:
 		return false
-	return sfx_streams.size() == 8 and not sfx_streams.values().has(null)
+	return sfx_streams.size() >= 10 and not sfx_streams.values().has(null)
 
 
 func start_audio() -> void:
@@ -137,3 +138,11 @@ func play_waypoint() -> void:
 
 func play_ui_click() -> void:
 	_play_sfx("ui_click", -11.5, 0.05)
+
+
+func play_thunder() -> void:
+	_play_sfx("thunder", -2.0, 0.05)
+
+
+func play_heaven_chime() -> void:
+	_play_sfx("heaven_chime", -4.5, 0.02)
