@@ -107,7 +107,7 @@ h1 {
 
 .hero-shot,
 .panel {
-  margin: 0;
+  margin-block: 0;
   border: 1px solid var(--line);
   background: #0c0907;
   box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
