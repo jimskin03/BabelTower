@@ -52,13 +52,18 @@ function computeWaypoints() {
 }
 
 export class PlayerController {
-  constructor(camera, domElement, { walkables, colliders, onZoneChange, onWaypointChange }) {
+  constructor(camera, domElement, { walkables, colliders, onZoneChange, onWaypointChange, onStep, onJump, onLand }) {
     this.camera = camera;
     this.domElement = domElement;
     this.walkables = walkables;
     this.colliders = colliders;
     this.onZoneChange = onZoneChange;
     this.onWaypointChange = onWaypointChange;
+    this.onStep = onStep;
+    this.onJump = onJump;
+    this.onLand = onLand;
+    this._stepAccum = 0.7;
+    this._wasGrounded = true;
 
     this.waypoints = computeWaypoints();
     this.activeWaypoint = 0;
@@ -400,8 +405,10 @@ export class PlayerController {
       if (this.isGrounded && this.keys.has('Space')) {
         this.velocity.y = 8.4;
         this.isGrounded = false;
+        this.onJump?.();
       }
 
+      const prevVy = this.velocity.y;
       this.velocity.y -= 21.0 * clampDt;
       let nextFootY = footY + this.velocity.y * clampDt;
 
@@ -409,18 +416,29 @@ export class PlayerController {
         // Smooth step interpolation up/down ramps & stairs
         nextFootY = groundY;
         this.velocity.y = 0;
+        if (!this._wasGrounded && prevVy < -4.5) {
+          this.onLand?.(prevVy);
+        }
         this.isGrounded = true;
       } else {
         this.isGrounded = false;
       }
+      this._wasGrounded = this.isGrounded;
 
       this.position.y = nextFootY + EYE_HEIGHT;
 
-      // Subtle walking head-bob
+      // Subtle walking head-bob + footsteps
       let bobY = 0;
       if (this.isGrounded && slid.lengthSq() > 0.0001) {
         this.bobTimer += clampDt * (sprint ? 12.5 : 8.2);
         bobY = Math.sin(this.bobTimer) * (sprint ? 0.07 : 0.04);
+        this._stepAccum += clampDt * (sprint ? 3.1 : 1.85);
+        if (this._stepAccum >= 1.0) {
+          this._stepAccum -= 1.0;
+          this.onStep?.(Math.hypot(this.position.x, this.position.z) < 48, sprint);
+        }
+      } else {
+        this._stepAccum = 0.7;
       }
       this._applyCameraTransform(bobY);
     }

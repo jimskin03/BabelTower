@@ -6,7 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "godot:run": "godot --path godot",
+    "godot:editor": "godot -e --path godot",
+    "godot:test": "godot --headless --path godot --script res://scripts/test_physics.gd",
+    "godot:export-web": "mkdir -p public/godot && godot --headless --path godot --export-release \"Web\" ../public/godot/index.html",
+    "godot:export-linux": "mkdir -p build/linux && godot --headless --path godot --export-release \"Linux\" ../build/linux/tower-of-babel.x86_64"
   },
   "dependencies": {
     "three": "^0.172.0"

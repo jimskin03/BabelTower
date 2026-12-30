@@ -27,7 +27,8 @@
         crews haul loads up the spiral ramp, and the summit sits in the storm.
       </p>
       <div class="actions">
-        <a class="btn" href="./play.html">Enter the build</a>
+        <a class="btn" href="./godot/index.html">Play Godot Physics Build</a>
+        <a class="btn ghost" href="./play.html">Enter Three.js Build</a>
         <a class="btn ghost" href="https://github.com/jimskin03/BabelTower">Source</a>
       </div>
     </header>
@@ -62,12 +63,39 @@
       </figure>
     </section>
 
+    <section class="wrap">
+      <p class="section-kicker">Characters</p>
+      <h2>The crews of Babylon</h2>
+      <p class="section-copy">
+        Six Mesopotamian archetypes recreated, UV-unwrapped, baked with 512px PBR textures,
+        auto-rigged with 14-bone skeletons and looping Idle/Walk animations, and studio-rendered
+        on Google Colab.
+      </p>
+      <figure class="panel">
+        <img
+          src="./media/characters_sheet.png"
+          style="width:100%;height:auto;display:block;aspect-ratio:auto;"
+          alt="Turnaround sheet of the six recreated and rigged Tower of Babel characters rendered on Google Colab"
+        />
+        <figcaption>Colab 20-bone geodesic PBR turnaround — playable in Godot via V (3rd-person) &amp; N (switch)</figcaption>
+      </figure>
+      <figure class="panel" style="margin-top:20px;">
+        <img
+          src="./media/characters_gait_sheet.png"
+          style="width:100%;height:auto;display:block;aspect-ratio:auto;"
+          alt="Four-frame walk gait cycle rendered on Google Colab showing leg, knee, foot, torso, arm, and hand motion"
+        />
+        <figcaption>20-bone articulated walk cycle (0% Heel Strike · 25% Passing · 50% Mid-Stride · 75% Push-Off)</figcaption>
+      </figure>
+    </section>
+
     <section class="wrap" id="build">
       <p class="section-kicker">Live</p>
       <h2>Build in action</h2>
       <p class="section-copy">
-        The same scene, running in the browser. Cranes sway, torches flicker, and the crews keep
-        moving. Open it to walk the atrium and climb the ramp yourself.
+        The same monument running in two engines: the browser Three.js build below, and the
+        Godot 4.8 Engine build with full 3D collision physics, rigid-body stone blocks, crates,
+        logs, and NPC capsules.
       </p>
       <div class="stage">
         <iframe
@@ -82,12 +110,13 @@
         <div><strong>1–5</strong><span>Jump to five set viewpoints</span></div>
       </div>
       <div class="actions start">
-        <a class="btn" href="./play.html">Walk it yourself</a>
+        <a class="btn" href="./godot/index.html">Play Godot Physics Build</a>
+        <a class="btn ghost" href="./play.html">Walk Three.js Build</a>
       </div>
     </section>
 
     <footer class="wrap">
-      <span>Three.js · Babylon under construction</span>
+      <span>Godot 4.8 Physics · Three.js · Babylon under construction</span>
       <a href="https://github.com/jimskin03/BabelTower">jimskin03/BabelTower</a>
     </footer>
   </body>

@@ -9,6 +9,7 @@ import { createTower } from './tower.js';
 import { createSettlement } from './settlement.js';
 import { createNPCCrowd } from './npcs.js';
 import { PlayerController } from './player.js';
+import { BabelAudio } from './audio.js';
 
 const canvas = document.getElementById('scene-canvas');
 const loadingScreen = document.getElementById('loading-screen');
@@ -26,6 +27,7 @@ const shotIndex = params.has('shot') ? Number(params.get('shot')) : null;
 const zoneNameEl = document.getElementById('zone-name');
 const modeTagEl = document.getElementById('mode-tag');
 const coordsReadoutEl = document.getElementById('coords-readout');
+const musicBtn = document.getElementById('music-btn');
 const wpButtons = Array.from(document.querySelectorAll('.wp-btn'));
 
 const setProgress = (pct, text) => {
@@ -124,6 +126,16 @@ async function init() {
   scene.add(npcs.group);
 
   const allColliders = [...tower.colliders, ...settlement.colliders];
+  const audio = new BabelAudio();
+  audio.onMusicChange((on) => {
+    if (!musicBtn) return;
+    musicBtn.textContent = on ? '♪ Music: ON' : '♪ Music: OFF';
+    musicBtn.classList.toggle('muted', !on);
+  });
+  musicBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    audio.toggleMusic();
+  });
 
   const player = new PlayerController(camera, canvas, {
     walkables: tower.walkables,
@@ -136,7 +148,11 @@ async function init() {
     },
     onWaypointChange: (idx) => {
       wpButtons.forEach((btn, i) => btn.classList.toggle('active', i === idx));
+      if (audio.started) audio.playWaypoint();
     },
+    onStep: (onStone, sprint) => audio.playFootstep(onStone, sprint),
+    onJump: () => audio.playJump(),
+    onLand: (vy) => audio.playLand(vy),
   });
 
   if (shotIndex !== null && Number.isFinite(shotIndex)) {
@@ -187,6 +203,8 @@ async function init() {
     demoChip?.classList.add('hidden');
     startOverlay.classList.add('hidden');
     hud.classList.remove('hidden');
+    audio.start();
+    audio.playClick();
     player.lockPointer();
   });
 
@@ -209,6 +227,8 @@ async function init() {
     if (e.code === 'KeyH') {
       hudVisible = !hudVisible;
       hud.classList.toggle('hidden', !hudVisible);
+    } else if (e.code === 'KeyM') {
+      audio.toggleMusic();
     }
   });
 
@@ -259,7 +279,7 @@ async function init() {
     env.update(elapsed);
     tower.update(elapsed);
     settlement.update(elapsed);
-    npcs.update(elapsed);
+    npcs.update(elapsed, dt, player.position);
 
     // Subtle interior brazier flicker
     for (let i = 0; i < atriumLights.length; i++) {
@@ -272,6 +292,8 @@ async function init() {
       altTimer = 0;
       const alt = Math.round(Math.max(0, player.position.y - 1.75));
       coordsReadoutEl.textContent = `${alt}m alt`;
+      const rXZ = Math.hypot(player.position.x, player.position.z);
+      audio.updateAmbience(alt, rXZ < 34.8 && player.position.y < 56.5);
     }
 
     composer.render();

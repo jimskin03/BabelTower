@@ -33,11 +33,15 @@
           <div><span>Space</span> Jump / Ascend</div>
           <div><span>F</span> Toggle Fly Mode</div>
           <div><span>1–5</span> Instant Waypoints</div>
+          <div><span>M</span> Music On / Off</div>
           <div><span>H</span> Toggle HUD</div>
           <div><span>Esc</span> Free Cursor</div>
         </div>
         <button id="enter-btn">CLICK TO EXPLORE</button>
-        <a class="home-link" href="./index.html">Front page</a>
+        <div style="display:flex;gap:18px;justify-content:center;flex-wrap:wrap;">
+          <a class="home-link" href="./godot/index.html">Try Godot Physics Build</a>
+          <a class="home-link" href="./index.html">Front page</a>
+        </div>
       </div>
     </div>
 
@@ -64,11 +68,15 @@
           <span><kbd>WASD</kbd> Walk</span>
           <span><kbd>Shift</kbd> Sprint</span>
           <span><kbd>F</kbd> Fly</span>
+          <span><kbd>M</kbd> Music</span>
           <span><kbd>H</kbd> HUD</span>
         </div>
       </div>
 
-      <div id="coords-readout">0m alt</div>
+      <div id="top-right-bar">
+        <button id="music-btn" type="button">♪ Music: ON</button>
+        <div id="coords-readout">0m alt</div>
+      </div>
     </div>
 
     <script type="module" src="/src/main.js"></script>
